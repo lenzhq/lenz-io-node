@@ -3621,8 +3621,8 @@ export class Lenz {
   /**
    * Delete an owned review (`DELETE /reviews/{review_id}`).
    *
-   * Idempotent: a 404 after retry means the review was already deleted and
-   * resolves to `true`.
+   * Idempotent: resolves to `true` when the review is deleted or already
+   * absent (`200` or `404`).
    */
   async deleteReview(reviewId: string, options?: RequestOptions): Promise<boolean> {
     const id = requirePathId("deleteReview", "review_id", reviewId);
