@@ -522,3 +522,73 @@ describe("Review list item normalization & defaults", () => {
     ).toBeUndefined();
   });
 });
+
+describe("deleteReview() and keyless getReview()", () => {
+  it("deleteReview returns true on 200 and idempotently on 404", async () => {
+    const statuses = [200, 404];
+    const urls: string[] = [];
+    const methods: string[] = [];
+    const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      urls.push(String(url));
+      methods.push(init?.method ?? "GET");
+      const status = statuses.shift() ?? 200;
+      const body = status === 200 ? { ok: true } : { detail: "Not found." };
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof globalThis.fetch;
+
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    expect(await client.deleteReview("rev_123")).toBe(true);
+    expect(await client.deleteReview("rev_123")).toBe(true);
+    expect(methods).toEqual(["DELETE", "DELETE"]);
+    expect(new URL(urls[0]!).pathname).toBe("/api/v1/reviews/rev_123");
+  });
+
+  it("deleteReview refuses empty or dot-segment IDs before making a request", async () => {
+    const fetch = vi.fn() as unknown as typeof globalThis.fetch;
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    for (const bad of ["", ".", ".."]) {
+      await expect(client.deleteReview(bad)).rejects.toBeInstanceOf(LenzValidationError);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("getReview works without an API key and sends Authorization when configured", async () => {
+    const prevKey = process.env["LENZ_API_KEY"];
+    delete process.env["LENZ_API_KEY"];
+    try {
+      const headersSeen: Headers[] = [];
+      const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        headersSeen.push(new Headers(init?.headers));
+        return new Response(
+          JSON.stringify({
+            ...makeReviewItem("rev_unlisted"),
+            claims: [],
+            more_claims: [],
+            issues: [],
+          }),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          },
+        );
+      }) as unknown as typeof globalThis.fetch;
+
+      const unauth = new Lenz({ fetch });
+      const res1 = await unauth.getReview("rev_unlisted");
+      expect(res1.review_id).toBe("rev_unlisted");
+      expect(headersSeen[0]!.has("authorization")).toBe(false);
+
+      await expect(unauth.waitForReview("rev_unlisted")).rejects.toThrow(/API key/i);
+
+      const authed = new Lenz({ apiKey: "lenz_secret", fetch });
+      const res2 = await authed.getReview("rev_unlisted");
+      expect(res2.review_id).toBe("rev_unlisted");
+      expect(headersSeen[1]!.get("authorization")).toBe("Bearer lenz_secret");
+    } finally {
+      if (prevKey !== undefined) process.env["LENZ_API_KEY"] = prevKey;
+    }
+  });
+});

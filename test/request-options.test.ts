@@ -202,6 +202,13 @@ const METHODS: Method[] = [
     run: (c, o) => c.cancelReview(REVIEW_ID, o),
   },
   {
+    name: "deleteReview",
+    python: "delete_review",
+    takes: "all",
+    replies: [{ status: 200, body: { ok: true } }],
+    run: (c, o) => c.deleteReview(REVIEW_ID, o),
+  },
+  {
     name: "listReviews",
     python: "list_reviews",
     takes: "all",
