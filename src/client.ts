@@ -3382,7 +3382,13 @@ export class Lenz {
     requirePathId("getReview", "review_id", reviewId);
     requireObject(opts, "getReview()", "options");
     const call = resolveCall(this, opts, "getReview()");
-    return asResult(await this._getReview(reviewId, opts, transportOf(call)));
+    return asResult(
+      await this._getReview(reviewId, opts, {
+        ...transportOf(call),
+        authRequired: false,
+        authOptional: true,
+      }),
+    );
   }
 
   // ── Citation check: the check on its own ──
@@ -3610,6 +3616,34 @@ export class Lenz {
     requirePathId("cancelReview", "review_id", reviewId);
     const call = resolveCall(this, options, "cancelReview()");
     return asResult(await this._cancelReview(reviewId, transportOf(call)));
+  }
+
+  /**
+   * Delete an owned review (`DELETE /reviews/{review_id}`).
+   *
+   * Idempotent: resolves to `true` when the review is deleted or already
+   * absent (`200` or `404`).
+   */
+  async deleteReview(reviewId: string, options?: RequestOptions): Promise<boolean> {
+    const id = requirePathId("deleteReview", "review_id", reviewId);
+    const call = resolveCall(this, options, "deleteReview()");
+    try {
+      await this.request<unknown>({
+        method: "DELETE",
+        path: `/reviews/${id}`,
+        ...transportOf(call),
+      });
+      return true;
+    } catch (exc) {
+      if (
+        exc instanceof LenzError &&
+        exc.statusCode === 404 &&
+        (!exc.servedVersion || exc.servedVersion === API_VERSION)
+      ) {
+        return true;
+      }
+      throw exc;
+    }
   }
 
   private async _cancelReview(

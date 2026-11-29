@@ -43,6 +43,13 @@ exports[`the parity map > is the table the Python SDK mirrors 1`] = `
     "maxRetries",
     "headers",
   ],
+  "deleteReview": [
+    "delete_review",
+    "signal",
+    "timeoutMs",
+    "maxRetries",
+    "headers",
+  ],
   "exportReview": [
     "export_review",
     "signal",
