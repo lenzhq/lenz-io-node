@@ -107,6 +107,21 @@ export interface Audit extends RawBody {
   panel_agreement?: string;
 }
 
+/** A web source cited by the verification panel in {@link VerificationTrace}. */
+export interface TraceSource extends RawBody {
+  title: string;
+  url: string;
+  source_name: string;
+}
+
+/** Compact summary of how a completed verification reached its verdict. */
+export interface VerificationTrace extends RawBody {
+  sources_researched: number;
+  evidence_count: number;
+  key_sources: TraceSource[];
+  panel_verdicts: VerificationVerdict[];
+}
+
 /** One claim a `multi_claim` pause offers. */
 export interface CandidateClaim extends RawBody {
   /** The claim. */
@@ -278,6 +293,8 @@ export interface Verification extends RawBody, ResponseMeta {
    * own (`AssessClaim.suggested_rewrite`, with `suggestRewrite: true`).
    */
   suggested_rewrite?: string | null;
+  /** Compact summary of how this verification reached its verdict, or `null` when unavailable. */
+  trace?: VerificationTrace | null;
 }
 
 /**
@@ -1860,6 +1877,8 @@ export interface ReviewVerification extends RawBody {
   /** The verification's page on lenz.io. */
   url: string | null;
   failure: ReviewFailureBlock | null;
+  /** Compact summary of how the deep check reached its verdict, or `null` when unavailable. */
+  trace?: VerificationTrace | null;
 }
 
 /**
