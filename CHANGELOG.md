@@ -6,9 +6,19 @@ All notable changes to this SDK are documented here. Format follows
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-11-30
+
 ### Added
 
+- `deleteReview(reviewId, options?) -> Promise<Result<boolean>>`: delete an owned review (`DELETE /api/v1/reviews/{reviewId}`), resolving to `true` idempotently (`200` or `404`). `getReview(reviewId, options?)` also supports keyless callers for completed `unlisted` reviews.
+- `startPage` and `endPage` options (1-indexed, inclusive, `1..300`, PDF files only) on `extractFile`, `reviewFile`, and `reviewFileAndWait` (`ExtractFileOptions`, `ReviewFileOptions`, `ReviewFileAndWaitOptions`).
+- `maxAssessments` range updated to `0..50` (matching the API ceiling of `50`).
 - `Verification.url` and `VerificationListItem.url` (`string | null | undefined`): the address of the verification's page on lenz.io (`https://lenz.io/c/<slug>`), or `null` when there is no page (absent on responses from a server that predates the field).
+
+## [4.0.1] - 2026-11-22
+
+### Added
+
 - `listReviews(options?) -> Promise<Result<ReviewList>>` and `listAllReviews(options?) -> AsyncIterable<ReviewListItem>`: list the account's API reviews (`GET /api/v1/reviews`, newest first, `pageSize` 1 to 100). Exports `ReviewList`, `ReviewListItem`, and `ListReviewsOptions` from both entry points.
 - Support for audio file uploads (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.webm`) and direct audio URLs across `extractFile`, `reviewFile`, and `reviewFileAndWait`.
 
