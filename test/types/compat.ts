@@ -61,6 +61,21 @@ type WithoutNewValues<T> = T extends string | number | boolean | bigint | null |
             : unknown)
         : T;
 
+type WithNewFields<T> = T extends string | number | boolean | bigint | null | undefined
+  ? T
+  : T extends readonly unknown[]
+    ? { [K in keyof T]: WithNewFields<T[K]> }
+    : T extends (...args: never[]) => unknown
+      ? T
+      : T extends object
+        ? { [K in keyof T]: WithNewFields<T[K]> } & (T extends {
+            review_id: string;
+            issues: unknown[];
+          }
+            ? { findings: New.Finding[] }
+            : unknown)
+        : T;
+
 /** `WithoutNewValues` of a returned value, for the call-form checks. */
 declare function withoutNewValues<T>(v: T): WithoutNewValues<T>;
 
@@ -83,15 +98,15 @@ export const old_CitecheckEventBase: Old.CitecheckEventBase =
 export const new_CitecheckFailed: New.CitecheckFailed = value<Old.CitecheckFailed>();
 export const old_CitecheckFailed: Old.CitecheckFailed =
   value<WithoutNewValues<New.CitecheckFailed>>();
-export const new_ReviewCompleted: New.ReviewCompleted = value<Old.ReviewCompleted>();
+export const new_ReviewCompleted: New.ReviewCompleted = value<WithNewFields<Old.ReviewCompleted>>();
 export const old_ReviewCompleted: Old.ReviewCompleted =
   value<WithoutNewValues<New.ReviewCompleted>>();
-export const new_ReviewEvent: New.ReviewEvent = value<Old.ReviewEvent>();
+export const new_ReviewEvent: New.ReviewEvent = value<WithNewFields<Old.ReviewEvent>>();
 export const old_ReviewEvent: Old.ReviewEvent = value<WithoutNewValues<New.ReviewEvent>>();
-export const new_ReviewEventBase: New.ReviewEventBase = value<Old.ReviewEventBase>();
+export const new_ReviewEventBase: New.ReviewEventBase = value<WithNewFields<Old.ReviewEventBase>>();
 export const old_ReviewEventBase: Old.ReviewEventBase =
   value<WithoutNewValues<New.ReviewEventBase>>();
-export const new_ReviewFailed: New.ReviewFailed = value<Old.ReviewFailed>();
+export const new_ReviewFailed: New.ReviewFailed = value<WithNewFields<Old.ReviewFailed>>();
 export const old_ReviewFailed: Old.ReviewFailed = value<WithoutNewValues<New.ReviewFailed>>();
 export const new_VerificationCompleted: New.VerificationCompleted =
   value<Old.VerificationCompleted>();
@@ -148,7 +163,8 @@ export const new_GetReviewOptions: New.GetReviewOptions = value<Old.GetReviewOpt
 export const old_GetReviewOptions: Old.GetReviewOptions = value<New.GetReviewOptions>();
 export const new_ReviewAndWaitOptions: New.ReviewAndWaitOptions =
   value<Omit<Old.ReviewAndWaitOptions, "onUpdate">>();
-export const old_ReviewAndWaitOptions: Old.ReviewAndWaitOptions = value<New.ReviewAndWaitOptions>();
+export const old_ReviewAndWaitOptions: Old.ReviewAndWaitOptions =
+  value<Omit<New.ReviewAndWaitOptions, "onUpdate">>();
 export const new_ReviewAssessment: New.ReviewAssessment = value<Old.ReviewAssessment>();
 export const old_ReviewAssessment: Old.ReviewAssessment =
   value<WithoutNewValues<New.ReviewAssessment>>();
@@ -194,19 +210,19 @@ export const new_ReviewClaim: New.ReviewClaim = value<Old.ReviewClaim>();
 export const old_ReviewClaim: Old.ReviewClaim = value<WithoutNewValues<New.ReviewClaim>>();
 export const new_ReviewCredits: New.ReviewCredits = value<Old.ReviewCredits>();
 export const old_ReviewCredits: Old.ReviewCredits = value<New.ReviewCredits>();
-export const new_ReviewEnvelope: New.ReviewEnvelope = value<Old.ReviewEnvelope>();
+export const new_ReviewEnvelope: New.ReviewEnvelope = value<WithNewFields<Old.ReviewEnvelope>>();
 export const old_ReviewEnvelope: Old.ReviewEnvelope = value<WithoutNewValues<New.ReviewEnvelope>>();
 export const new_ReviewFailure: New.ReviewFailure = value<Old.ReviewFailure>();
 export const old_ReviewFailure: Old.ReviewFailure = value<New.ReviewFailure>();
 export const new_ReviewFailureBlock: New.ReviewFailureBlock = value<Old.ReviewFailureBlock>();
 export const old_ReviewFailureBlock: Old.ReviewFailureBlock = value<New.ReviewFailureBlock>();
-export const new_ReviewFull: New.ReviewFull = value<Old.ReviewFull>();
+export const new_ReviewFull: New.ReviewFull = value<WithNewFields<Old.ReviewFull>>();
 export const old_ReviewFull: Old.ReviewFull = value<WithoutNewValues<New.ReviewFull>>();
 export const new_ReviewInput: New.ReviewInput = value<Old.ReviewInput>();
 export const old_ReviewInput: Old.ReviewInput = value<WithoutNewValues<New.ReviewInput>>();
 export const new_ReviewIssue: New.ReviewIssue = value<Old.ReviewIssue>();
 export const old_ReviewIssue: Old.ReviewIssue = value<WithoutNewValues<New.ReviewIssue>>();
-export const new_ReviewIssues: New.ReviewIssues = value<Old.ReviewIssues>();
+export const new_ReviewIssues: New.ReviewIssues = value<WithNewFields<Old.ReviewIssues>>();
 export const old_ReviewIssues: Old.ReviewIssues = value<WithoutNewValues<New.ReviewIssues>>();
 export const new_ReviewOutcome: New.ReviewOutcome = value<Old.ReviewOutcome>();
 export const old_ReviewOutcome: Old.ReviewOutcome = value<New.ReviewOutcome>();
@@ -354,10 +370,12 @@ export const new_CitecheckTimeoutError: New.CitecheckTimeoutError =
 export const old_CitecheckTimeoutError: Old.CitecheckTimeoutError =
   value<WithoutNewValues<New.CitecheckTimeoutError>>();
 
-export const new_ReviewFailedError: New.ReviewFailedError = value<Old.ReviewFailedError>();
+export const new_ReviewFailedError: New.ReviewFailedError =
+  value<WithNewFields<Old.ReviewFailedError>>();
 export const old_ReviewFailedError: Old.ReviewFailedError =
   value<WithoutNewValues<New.ReviewFailedError>>();
-export const new_ReviewTimeoutError: New.ReviewTimeoutError = value<Old.ReviewTimeoutError>();
+export const new_ReviewTimeoutError: New.ReviewTimeoutError =
+  value<WithNewFields<Old.ReviewTimeoutError>>();
 export const old_ReviewTimeoutError: Old.ReviewTimeoutError =
   value<WithoutNewValues<New.ReviewTimeoutError>>();
 

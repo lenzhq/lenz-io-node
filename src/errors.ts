@@ -18,7 +18,7 @@
  */
 
 import { CANCELLED_DOCS_URL, legacyErrorBody, type RequestContext } from "./compat.js";
-import type { Citecheck, ReviewFailureBlock, ReviewFull } from "./types.js";
+import type { CheckResult, Citecheck, ReviewFailureBlock, ReviewFull } from "./types.js";
 
 export interface LenzErrorContext {
   message?: string;
@@ -599,6 +599,8 @@ export class LenzAbortError extends Error {
   reviewId?: string;
   /** The citation check the call was waiting on. */
   citecheckId?: string;
+  /** The check the call was waiting on. */
+  checkId?: string;
 
   constructor(message = "The call was aborted.", options?: { cause?: unknown }) {
     super(message, options);
@@ -642,6 +644,23 @@ export class CitecheckTimeoutError extends LenzTimeoutError {
       docUrl: `${DOCS_BASE}/citations`,
     });
     this.citecheckId = citecheckId;
+    this.partial = partial;
+  }
+}
+
+/** `checkAndWait` reached its deadline before the check ended; it keeps running. */
+export class CheckTimeoutError extends LenzTimeoutError {
+  checkId: string;
+  partial: CheckResult | null;
+
+  constructor(checkId: string, partial: CheckResult | null, timeoutMs: number) {
+    super({
+      message: `Check ${checkId} did not finish within ${timeoutMs}ms`,
+      cause: "The check is still running server-side.",
+      fix: `Read it later with client.getCheck('${checkId}'), or wait on the check.completed webhook.`,
+      docUrl: `${DOCS_BASE}/quickstart`,
+    });
+    this.checkId = checkId;
     this.partial = partial;
   }
 }
@@ -733,6 +752,42 @@ export class ReviewFailedError extends LenzPipelineError {
     this.reviewId = review.review_id;
     this.errorCode = errorCode;
     this.review = review;
+    this.failureReason = errorCode;
+    this.failureClass = failure?.failure_class ?? "";
+    this.retryable = typeof failure?.retryable === "boolean" ? failure.retryable : null;
+    this.hint = hint;
+  }
+}
+
+/**
+ * `checkAndWait` read a check that ended `failed`, or `cancelled` (failure
+ * class `cancelled`, `errorCode` `"cancelled"`). A subclass of {@link LenzPipelineError}.
+ */
+export class CheckFailedError extends LenzPipelineError {
+  checkId: string;
+  /** @deprecated Read `check.failure.code`. */
+  errorCode: string;
+  check: CheckResult;
+
+  constructor(check: CheckResult) {
+    const failure = check.failure ?? (check.status === "cancelled" ? CANCELLED_FAILURE : undefined);
+    const errorCode = failure?.code ?? failure?.failure_reason ?? "";
+    const hint = failure?.hint ?? "";
+    super({
+      message: `Check ${check.check_id} failed: ${errorCode || "unknown"}`,
+      cause: errorCode || "unknown",
+      fix:
+        hint ||
+        (!failure
+          ? `The check failed without a stated reason; read it with client.getCheck('${check.check_id}').`
+          : failure.retryable
+            ? "Retry the same request after a short wait."
+            : "Check the request and resubmit."),
+      docUrl: failure?.docs_url || `${DOCS_BASE}/errors`,
+    });
+    this.checkId = check.check_id;
+    this.errorCode = errorCode;
+    this.check = check;
     this.failureReason = errorCode;
     this.failureClass = failure?.failure_class ?? "";
     this.retryable = typeof failure?.retryable === "boolean" ? failure.retryable : null;

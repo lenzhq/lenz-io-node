@@ -74,6 +74,8 @@ import {
   MAX_RETRY_AFTER_SLEEP,
   CitecheckFailedError,
   CitecheckTimeoutError,
+  CheckFailedError,
+  CheckTimeoutError,
   ReviewFailedError,
   ReviewTimeoutError,
   UPSTREAM_503_CODES,
@@ -98,6 +100,10 @@ import type {
   CitecheckAndWaitOptions,
   CitecheckInput,
   CitecheckStarted,
+  CheckAndWaitOptions,
+  CheckItemInput,
+  CheckOptions,
+  CheckResult,
   ExportReviewOptions,
   GetReviewOptions,
   GetStatusOptions,
@@ -204,11 +210,13 @@ const THROW_AT_ONCE_429_CODES: readonly string[] = ["review_in_flight"];
 import { VERSION as SDK_VERSION } from "./_version.js";
 import {
   normalizeReviewList,
+  withCheckDefaults,
   withCitecheckDefaults,
   withReviewDefaults,
 } from "./reviewDefaults.js";
 import {
   normalizeAssess,
+  normalizeCheck,
   normalizeCitecheck,
   normalizeBatchAccepted,
   normalizeExtract,
@@ -789,7 +797,7 @@ async function raceAbort<T>(
 }
 
 type AbortContext = Partial<
-  Pick<LenzAbortError, "taskId" | "taskIds" | "batchId" | "reviewId" | "citecheckId">
+  Pick<LenzAbortError, "taskId" | "taskIds" | "batchId" | "reviewId" | "citecheckId" | "checkId">
 >;
 
 /** Runs `run`, adding what the call knows to a `LenzAbortError` it throws. */
@@ -1195,6 +1203,18 @@ function checkPdfPageRange(start: unknown, end: unknown, isPdf: boolean, where: 
       start !== undefined ? "startPage" : "endPage",
     );
   }
+}
+
+/** THIS `/check` resource: its id and a known status. */
+function isCheckBody(body: unknown, checkId: string): body is CheckResult {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  const b = body as Record<string, unknown>;
+  return (
+    b["check_id"] === checkId &&
+    typeof b["status"] === "string" &&
+    ["queued", "running", "verifying", "completed", "failed", "cancelled"].includes(b["status"]) &&
+    (b["status"] === "queued" || Array.isArray(b["findings"]))
+  );
 }
 
 /** THIS citation check: its id, a known status, its three lists, its summary and credits. */
@@ -2585,6 +2605,100 @@ function citecheckBody(input: CitecheckInput): Record<string, unknown> {
   return body;
 }
 
+/**
+ * The body of `POST /check`, after normalizing `items` / `statements` / `statement`
+ * and camelCase aliases.
+ */
+function checkBody(input: CheckOptions): Record<string, unknown> {
+  const hasItems = input.items !== undefined;
+  const hasStatements = input.statements !== undefined;
+  const hasStatement = input.statement !== undefined;
+  const count = Number(hasItems) + Number(hasStatements) + Number(hasStatement);
+  if (count > 1) {
+    throw argumentError(
+      "check() takes one of items, statements, or statement.",
+      "conflicting_input",
+      hasItems ? "items" : "statements",
+    );
+  }
+  const rawItems: CheckItemInput[] | undefined = hasItems
+    ? input.items
+    : hasStatements
+      ? input.statements
+      : hasStatement
+        ? [input.statement!]
+        : undefined;
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    throw blankInput(
+      rawItems === undefined ? BLANK_SENTENCES.absent("items") : "items is required.",
+      rawItems === undefined ? "blank_input" : "empty_list",
+      "Pass the statements to check as `items` or `statements`.",
+      hasStatements ? "statements" : "items",
+    );
+  }
+  const items = rawItems.map((item, i) => {
+    if (typeof item === "string") {
+      if (!hasText(item)) {
+        throw blankInput(
+          `items[${i}] is blank.`,
+          "blank_input",
+          "Each statement must be non-empty.",
+          `items[${i}]`,
+        );
+      }
+      return { statement: item };
+    }
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      throw argumentError(
+        `check(): items[${i}] must be a string or an object.`,
+        "invalid_argument",
+        `items[${i}]`,
+      );
+    }
+    const fields = item as Record<string, unknown>;
+    if (!hasText(fields["statement"])) {
+      throw blankInput(
+        `items[${i}] is blank.`,
+        "blank_input",
+        "Each item must have a non-empty `statement`.",
+        `items[${i}]`,
+      );
+    }
+    checkAliases(
+      fields,
+      CITATION_PAIR_ALIASES,
+      `check() items[${i}]`,
+      undefinedIsAbsent,
+      `items[${i}]`,
+    );
+    const wire = { ...toWireNames(fields, CITATION_PAIR_ALIASES) };
+    delete wire["positions"];
+    return wire;
+  });
+
+  const body: Record<string, unknown> = {
+    verifier: input.verifier ?? "fact",
+    items,
+  };
+  if (input.depth !== undefined) body.depth = input.depth;
+  const suggestRewrite = input.suggestRewrite ?? input.suggest_rewrite;
+  if (suggestRewrite !== undefined) body.suggest_rewrite = suggestRewrite;
+  if (input.context !== undefined) body.context = input.context;
+  if (input.language) body.language = input.language;
+  if (input.visibility) body.visibility = input.visibility;
+  const webhookUrl = input.webhookUrl !== undefined ? input.webhookUrl : input.webhook_url;
+  if (webhookUrl !== undefined && webhookUrl !== null) body.webhook_url = webhookUrl;
+  if (input.wait !== undefined) body.wait = input.wait;
+  const suppliedSources = resolveSuppliedSources(
+    input as unknown as Record<string, unknown>,
+    "check()",
+  );
+  if (suppliedSources !== undefined) {
+    body.supplied_sources = suppliedSources;
+  }
+  return body;
+}
+
 /** The statuses a verification task ends with. */
 const ENDED_TASK_STATUSES: ReadonlySet<string> = new Set([
   "completed",
@@ -2602,7 +2716,7 @@ const ENDED_TASK_STATUSES: ReadonlySet<string> = new Set([
 const NESTED_WAIT_ENDED = new WeakMap<object, Set<string>>();
 
 /** The kinds of run `cancelOnAbort` cancels, and the noun its log lines use. */
-type AbortCancelKind = "task" | "review" | "citecheck";
+type AbortCancelKind = "task" | "review" | "citecheck" | "check";
 
 /** The budget of `cancelOnAbort`'s cancels ran out before one answered. */
 class CancelBudgetSpent extends Error {}
@@ -3582,6 +3696,231 @@ export class Lenz {
       // The error is the same either way: built from the body with the 2.x names.
       failed: (check) => new CitecheckFailedError(withCitecheckDefaults(check)),
       timedOut: (last) => new CitecheckTimeoutError(citecheckId, last, timeoutMs),
+      onUpdate,
+    });
+  }
+
+  // ── Verifier check (`POST /check`, `GET /checks/{check_id}`, `POST /checks/{check_id}/cancel`) ──
+
+  /**
+   * Run a specific verifier (`"fact"`, `"citation"`, `"math"`, `"visual"`, or `"logic"`)
+   * on 1 to 20 statements (`POST /api/v1/check`).
+   *
+   * Returns a completed `CheckResult` (`status: "completed"`, with `findings[]`)
+   * when the verifier completes synchronously (`fact` at `depth: "quick"`, `math`, `logic`),
+   * or a queued `CheckResult` (`status: "queued"`) for async runs (`fact` at `depth: "deep"`,
+   * `citation`, or `wait: false`). Use {@link checkAndWait} to automatically wait for
+   * async checks to finish.
+   */
+  async check(options: CheckOptions, reqOptions?: RequestOptions): Promise<Result<CheckResult>> {
+    requireObject(options, "check()", "options");
+    const body = checkBody(options);
+    const mergedReqOpts: RequestOptions = {
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      ...(options.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}),
+      ...(options.headers !== undefined ? { headers: options.headers } : {}),
+      ...(reqOptions ?? {}),
+    };
+    const call = resolveCall(this, mergedReqOpts, "check()");
+    const idempotencyKey = await jobIdempotencyKey({
+      idempotency: options.idempotency,
+      idempotencyKey: options.idempotencyKey ?? options.idempotency_key,
+    });
+    return asResult(await this._submitCheck(body, idempotencyKey, transportOf(call)));
+  }
+
+  private async _submitCheck(
+    body: Record<string, unknown>,
+    idempotencyKey: string | undefined,
+    transport: Partial<SendOptions> = {},
+  ): Promise<CheckResult> {
+    try {
+      const raw = await this.request<CheckResult>({
+        method: "POST",
+        path: "/check",
+        json: body,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+        conflictReceipt: "check_id",
+        ...transport,
+      });
+      return settled(keepRaw(raw, withCheckDefaults(raw, aliasesOn(this)) as CheckResult), false);
+    } catch (exc) {
+      const named = exc instanceof LenzError ? exc.body?.["check_id"] : undefined;
+      if (
+        exc instanceof LenzError &&
+        exc.statusCode === 409 &&
+        exc.code === "idempotency_conflict" &&
+        typeof named === "string" &&
+        named !== ""
+      ) {
+        return conflictReceipt(
+          withCheckDefaults({
+            check_id: named,
+            verifier: (body["verifier"] as CheckResult["verifier"]) ?? "fact",
+            status: "queued",
+            outcome: null,
+            created_at: "",
+            completed_at: null,
+            language: (body["language"] as string) ?? "en",
+            poll_after_seconds: null,
+            credits: { charged: 0 },
+            findings: [],
+            failure: null,
+          }),
+          exc,
+        );
+      }
+      throw exc;
+    }
+  }
+
+  /**
+   * Read a `/check` run by id (`GET /api/v1/checks/{check_id}`).
+   */
+  async getCheck(checkId: string, options?: RequestOptions): Promise<Result<CheckResult>> {
+    requirePathId("getCheck", "check_id", checkId);
+    const call = resolveCall(this, options, "getCheck()");
+    return asResult(await this._getCheck(checkId, transportOf(call)));
+  }
+
+  private async _getCheck(
+    checkId: string,
+    transport: Partial<SendOptions> = {},
+  ): Promise<CheckResult> {
+    const body = await this._readCheck(checkId, transport);
+    return keepRaw(body, withCheckDefaults(body, aliasesOn(this)) as CheckResult);
+  }
+
+  private async _readCheck(
+    checkId: string,
+    transport: Partial<SendOptions> = {},
+  ): Promise<unknown> {
+    const id = requirePathId("getCheck", "check_id", checkId);
+    return this.request<unknown>({
+      method: "GET",
+      path: `/checks/${id}`,
+      ...transport,
+    });
+  }
+
+  /**
+   * Cancel an in-flight `/check` run (`POST /api/v1/checks/{check_id}/cancel`).
+   */
+  async cancelCheck(checkId: string, options?: RequestOptions): Promise<Result<CheckResult>> {
+    requirePathId("cancelCheck", "check_id", checkId);
+    const call = resolveCall(this, options, "cancelCheck()");
+    return asResult(await this._cancelCheck(checkId, transportOf(call)));
+  }
+
+  private async _cancelCheck(
+    checkId: string,
+    transport: Partial<SendOptions>,
+  ): Promise<CheckResult> {
+    const id = requirePathId("cancelCheck", "check_id", checkId);
+    const body = await this.request<unknown>({
+      method: "POST",
+      path: `/checks/${id}/cancel`,
+      ...transport,
+    });
+    if (!isCheckBody(body, checkId)) {
+      throw unexpectedAnswer("POST", `/checks/${id}/cancel`, body);
+    }
+    return keepRaw(body, withCheckDefaults(body, aliasesOn(this)) as CheckResult);
+  }
+
+  /**
+   * Run a `/check` and wait until it completes (`POST /api/v1/check`, polling
+   * `GET /api/v1/checks/{check_id}` when the check runs asynchronously).
+   *
+   * Throws {@link CheckFailedError} when the check ends `failed` or `cancelled`,
+   * and {@link CheckTimeoutError} when the wait reaches `timeoutMs`.
+   */
+  async checkAndWait(
+    options: CheckAndWaitOptions,
+    waitOpts: Omit<CheckAndWaitOptions, keyof CheckOptions> & RequestOptions = {},
+  ): Promise<Result<CheckResult>> {
+    requireObject(options, "checkAndWait()", "options");
+    requireObject(waitOpts, "checkAndWait()", "options");
+    const timeoutMs = waitOpts.timeoutMs ?? options.timeoutMs ?? REVIEW_DEFAULT_TIMEOUT_MS;
+    checkWaitBudget(timeoutMs, "checkAndWait()");
+    const onUpdate =
+      waitOpts.onUpdate ?? waitOpts.onProgress ?? options.onUpdate ?? options.onProgress;
+    const cancelOnAbort = (waitOpts.cancelOnAbort ?? options.cancelOnAbort) === true;
+    const body = checkBody(options);
+    const mergedCallOpts = {
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      ...(options.headers !== undefined ? { headers: options.headers } : {}),
+      ...(options.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}),
+      ...waitOpts,
+      ...(cancelOnAbort ? { cancelOnAbort: true } : {}),
+    };
+    const call = resolveCall(this, mergedCallOpts, "checkAndWait()", "submitWait");
+    const idempotencyKey = await jobIdempotencyKey({
+      idempotency: options.idempotency,
+      idempotencyKey: options.idempotencyKey ?? options.idempotency_key,
+    });
+    return asResult(
+      await withIdempotencyKey(idempotencyKey, async () => {
+        const started = await this._submitCheck(body, idempotencyKey, transportOf(call));
+        const checkId = acceptedId("check_id", started.check_id, started);
+        if (
+          started.status === "completed" ||
+          started.status === "failed" ||
+          started.status === "cancelled"
+        ) {
+          if (onUpdate) {
+            try {
+              onUpdate(started);
+            } catch {
+              // ignore callback error
+            }
+          }
+          throwIfAborted(call.signals);
+          if (started.status === "completed") return started;
+          throw new CheckFailedError(withCheckDefaults(started));
+        }
+        const deadline = Date.now() + timeoutMs;
+        const ended = { value: false };
+        return this._cancellingOnAbort(
+          cancelOnAbort,
+          call,
+          "check",
+          () => (ended.value ? [] : [checkId]),
+          () =>
+            withAbortContext({ checkId }, () =>
+              this._waitCheck(checkId, deadline, timeoutMs, onUpdate, call, ended),
+            ),
+        );
+      }),
+    );
+  }
+
+  private _waitCheck(
+    checkId: string,
+    deadline: number,
+    timeoutMs: number,
+    onUpdate: CheckAndWaitOptions["onUpdate"],
+    call: Call,
+    ended?: { value: boolean },
+  ): Promise<CheckResult> {
+    return this._waitJob<CheckResult>({
+      deadline,
+      path: `/checks/${checkId}`,
+      id: ["check_id", checkId],
+      call,
+      ...(ended ? { ended } : {}),
+      read: async (transport) => {
+        const raw = await this._readCheck(checkId, transport);
+        return isCheckBody(raw, checkId) && aliasesOn(this)
+          ? keepRaw(raw, withCheckDefaults(normalizeCheck(raw), true))
+          : raw;
+      },
+      isBody: (body): body is CheckResult =>
+        isCheckBody(body, checkId) &&
+        Array.isArray((body as unknown as Record<string, unknown>)["findings"]),
+      failed: (check) => new CheckFailedError(withCheckDefaults(check)),
+      timedOut: (last) => new CheckTimeoutError(checkId, last, timeoutMs),
       onUpdate,
     });
   }
@@ -5018,7 +5357,9 @@ export class Lenz {
     const out =
       kind === "review"
         ? await this._cancelReview(id, transport)
-        : await this._cancelCitecheck(id, transport);
+        : kind === "check"
+          ? await this._cancelCheck(id, transport)
+          : await this._cancelCitecheck(id, transport);
     return out.status === "cancelled" ? null : String(out.status);
   }
 

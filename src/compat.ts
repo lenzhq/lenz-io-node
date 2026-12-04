@@ -164,7 +164,15 @@ export function normalizeAssess(body: unknown): unknown {
 export function normalizeExtract(body: unknown, locate?: boolean): unknown {
   if (!isObj(body)) return body;
   const out: Obj = { ...body };
-  const claims = (Array.isArray(body["claims"]) ? body["claims"] : []).filter(isObj);
+  const rawStatements = (Array.isArray(body["statements"]) ? body["statements"] : []).filter(isObj);
+  if (!has(body, "claims") && has(body, "statements")) {
+    out["claims"] = rawStatements.map((s) => {
+      const c: Obj = { claim: str(s["statement"]) ?? "" };
+      if (has(s, "positions")) c["positions"] = s["positions"];
+      return c;
+    });
+  }
+  const claims = (Array.isArray(out["claims"]) ? out["claims"] : []).filter(isObj);
   if (body["status"] === NO_CHECKABLE_CLAIM) out["status"] = "not_a_claim";
   fill(out, "claim", str(claims[0]?.["claim"]) ?? "");
   fill(out, "identified_claims", claims.length > 1 ? claims.map((c) => c["claim"]) : []);
@@ -504,7 +512,7 @@ export interface RequestContext {
   legacyAliases?: boolean;
 }
 
-/** `/review`, `/review/file`, `/extract/file`, `/citecheck` and their reads keep their own error envelope. */
+/** `/review`, `/review/file`, `/extract/file`, `/citecheck`, `/check` and their reads keep their own error envelope. */
 function isReviewFamily(path: string): boolean {
   return (
     path === "/review" ||
@@ -512,7 +520,9 @@ function isReviewFamily(path: string): boolean {
     path === "/extract/file" ||
     path.startsWith("/reviews/") ||
     path === "/citecheck" ||
-    path.startsWith("/citechecks/")
+    path.startsWith("/citechecks/") ||
+    path === "/check" ||
+    path.startsWith("/checks/")
   );
 }
 
@@ -591,7 +601,7 @@ export function legacyErrorBody(status: number, body: unknown, req: RequestConte
   // purpose this also keeps a 401's `not_authenticated` code, which the
   // /review family drops, and skips `legacyWaitAndLink`: no 2.x error has
   // names to keep for these calls.
-  if (req.method === "POST" && /^\/(verify|reviews|citechecks)\/[^/]+\/cancel$/.test(path)) {
+  if (req.method === "POST" && /^\/(verify|reviews|citechecks|checks)\/[^/]+\/cancel$/.test(path)) {
     return out;
   }
   if (isReviewFamily(path)) {
@@ -855,6 +865,24 @@ export function normalizeReview(body: unknown): unknown {
     }),
   );
   normalizeCitationRows(b);
+  update(
+    b,
+    "findings",
+    mapList((f) => withFailure(f)),
+  );
+  return b;
+}
+
+/** A `/check` body: normalizes top-level and per-finding `failure` blocks. */
+export function normalizeCheck(body: unknown): unknown {
+  if (!isObj(body)) return body;
+  const b: Obj = { ...body };
+  update(b, "failure", (f) => normalizeFailureBlock(f));
+  update(
+    b,
+    "findings",
+    mapList((f) => withFailure(f)),
+  );
   return b;
 }
 

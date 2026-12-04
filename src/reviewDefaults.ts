@@ -1,4 +1,97 @@
-import { normalizeCitecheck, normalizeReview, normalizeReviewListItem } from "./compat.js";
+import {
+  normalizeCheck,
+  normalizeCitecheck,
+  normalizeReview,
+  normalizeReviewListItem,
+} from "./compat.js";
+
+/**
+ * The same for a `/check` body: `[]` for `findings`, `null` for `failure` when
+ * absent on a settled check. Keys the server sent are never touched. Returns a copy.
+ */
+export function withCheckDefaults<T>(body: T, legacyAliases = true): T {
+  if (!legacyAliases) return body;
+  const normalized = normalizeCheck(body);
+  if (!isObject(normalized)) return body;
+  const b: Record<string, unknown> = { ...normalized };
+  b["findings"] ??= [];
+  if (Array.isArray(b["findings"])) {
+    b["findings"] = normalizeFindingsDefaults(b["findings"] as unknown[]);
+  }
+  if (b["failure"] === undefined && b["status"] !== "queued") {
+    b["failure"] = null;
+  }
+  return b as T;
+}
+
+function normalizeFindingsDefaults(findings: unknown[]): unknown[] {
+  return findings.map((f) => {
+    if (!isObject(f)) return f;
+    let row: Record<string, unknown> = { ...f };
+    for (const k of [
+      "statement",
+      "positions",
+      "verdict",
+      "confidence",
+      "rationale",
+      "suggestion",
+      "fact",
+      "citation",
+      "failure",
+    ]) {
+      if (row[k] === undefined) row[k] = null;
+    }
+    if (isObject(row["suggestion"])) {
+      const s = { ...row["suggestion"] };
+      if (s["rewrite"] === undefined) s["rewrite"] = null;
+      s["edits"] ??= [];
+      row = { ...row, suggestion: s };
+    }
+    if (isObject(row["fact"])) {
+      const fact = { ...row["fact"] };
+      fact["searched_pages"] ??= [];
+      fact["sources"] ??= [];
+      for (const k of [
+        "lenz_score",
+        "previous_verdict",
+        "verification_id",
+        "url",
+        "sources_researched",
+        "evidence_count",
+      ]) {
+        if (fact[k] === undefined) fact[k] = null;
+      }
+      row = { ...row, fact };
+    }
+    if (isObject(row["citation"])) {
+      const cit = { ...row["citation"] };
+      for (const k of ["reason", "snippet", "missing_quote", "hint"]) {
+        if (cit[k] === undefined) cit[k] = null;
+      }
+      if (isObject(cit["cited"])) {
+        const cited = { ...cit["cited"] };
+        for (const k of ["reference", "url", "doi"]) if (cited[k] === undefined) cited[k] = null;
+        cited["quotes"] ??= [];
+        cit["cited"] = cited;
+      }
+      if (isObject(cit["source"])) {
+        const src = { ...cit["source"] };
+        for (const k of ["url", "title", "published_date", "language", "version", "read"]) {
+          if (src[k] === undefined) src[k] = null;
+        }
+        cit["source"] = src;
+      }
+      if (isObject(cit["registry"])) {
+        const reg = { ...cit["registry"] };
+        if (reg["registered"] === undefined) reg["registered"] = null;
+        reg["differences"] ??= [];
+        cit["registry"] = reg;
+      }
+      row = { ...row, citation: cit };
+    }
+    return row;
+  });
+}
 
 /**
  * The same for a citation check's body: `[]` for the three lists, `null` for
@@ -75,6 +168,9 @@ export function withReviewDefaults<T>(body: T, legacyAliases = true): T {
       if (!isObject(row) || !isObject(row["check"])) return row;
       return { ...row, check: withNull(row["check"], "missing_quote") };
     });
+  }
+  if (Array.isArray(b["findings"])) {
+    b["findings"] = normalizeFindingsDefaults(b["findings"] as unknown[]);
   }
   fillSummaryPolicyDefaults(b);
   return b as T;

@@ -6,6 +6,8 @@
  */
 
 import type {
+  CheckResult,
+  CheckWebhookPayload,
   Citecheck,
   Coverage,
   FailureClass,
@@ -29,6 +31,9 @@ export type WebhookEventKind =
   | "citecheck.completed"
   | "citecheck.failed"
   | "citecheck.cancelled"
+  | "check.completed"
+  | "check.failed"
+  | "check.cancelled"
   // The `string & NonNullable<unknown>` trick preserves the autocomplete
   // hints from the literal union while still permitting any future
   // event-kind string the server adds. `(string & {})` reads cleaner but
@@ -212,6 +217,37 @@ export interface CitecheckCancelled extends CitecheckEventBase {
 export type CitecheckEvent = CitecheckCompleted | CitecheckFailed | CitecheckCancelled;
 
 /**
+ * `event=check.completed` / `check.failed` / `check.cancelled` — a `/check` run ended.
+ * `check` is the whole check, as `client.getCheck` returns it.
+ * **Dedupe on `eventId`**: it is stable across every retry, while `attempt`
+ * changes. `taskId` is the `checkId` when the payload carries no `task_id`.
+ */
+export interface CheckEventBase extends WebhookEventBase {
+  event: "check.completed" | "check.failed" | "check.cancelled";
+  eventId: string;
+  checkId: string;
+  check: CheckResult;
+  raw: CheckWebhookPayload & Record<string, unknown>;
+}
+
+export interface CheckCompleted extends CheckEventBase {
+  event: "check.completed";
+}
+
+/** The check's `failure` block says why. */
+export interface CheckFailed extends CheckEventBase {
+  event: "check.failed";
+}
+
+/** The check was cancelled elsewhere. */
+export interface CheckCancelled extends CheckEventBase {
+  event: "check.cancelled";
+}
+
+/** Any `/check` event. */
+export type CheckEvent = CheckCompleted | CheckFailed | CheckCancelled;
+
+/**
  * Every event `parse` returns, discriminated on `event`. Ignore an event you
  * do not recognise: new kinds are added without a major release and arrive
  * as the base shape.
@@ -223,6 +259,9 @@ export type WebhookEvent =
   | CitecheckCompleted
   | CitecheckFailed
   | CitecheckCancelled
+  | CheckCompleted
+  | CheckFailed
+  | CheckCancelled
   | VerificationCompleted
   | VerificationFailed
   | VerificationCancelled
@@ -257,6 +296,9 @@ export interface WebhookEventMap {
   "citecheck.completed": CitecheckCompleted;
   "citecheck.failed": CitecheckFailed;
   "citecheck.cancelled": CitecheckCancelled;
+  "check.completed": CheckCompleted;
+  "check.failed": CheckFailed;
+  "check.cancelled": CheckCancelled;
 }
 
 /** Whether the payload carries a `verification.*` event's verification, in either shape. */
@@ -320,6 +362,18 @@ function isCitecheckShape(v: unknown): boolean {
   );
 }
 
+/** The members a `CheckResult` cannot be read without. */
+function isCheckShape(v: unknown): boolean {
+  const c = asObject(v);
+  return (
+    !!c &&
+    typeof c["check_id"] === "string" &&
+    typeof c["status"] === "string" &&
+    isArray(c["findings"]) &&
+    asObject(c["credits"]) !== null
+  );
+}
+
 /**
  * Narrow a parsed event to one kind, without a cast:
  *
@@ -364,6 +418,9 @@ export function isEvent<K extends keyof WebhookEventMap>(
       isCitecheckShape(e["citecheck"]) &&
       nestedStatus(e["citecheck"]) === kind.slice("citecheck.".length)
     );
+  }
+  if (kind.startsWith("check.")) {
+    return isCheckShape(e["check"]) && nestedStatus(e["check"]) === kind.slice("check.".length);
   }
   return false;
 }

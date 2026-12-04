@@ -486,6 +486,15 @@ export interface ClaimLocation extends RawBody {
  */
 export type ExtractedClaim = ClaimLocation;
 
+/**
+ * One statement extracted from a document (`extract`), with its character spans
+ * when `locate: true`.
+ */
+export interface ExtractedStatement extends RawBody {
+  statement: string;
+  positions?: Position[] | null;
+}
+
 export interface ExtractedClaims extends RawBody, ResponseMeta {
   /**
    * `"ready"`, `"not_a_claim"` or `"no_match"`. The API's newer response
@@ -494,13 +503,19 @@ export interface ExtractedClaims extends RawBody, ResponseMeta {
    */
   status?: ExtractStatus;
   /**
+   * Statements found in the input, most check-worthy first: one entry for one
+   * statement, `[]` for none. Each carries `positions` when `locate: true`.
+   */
+  statements?: ExtractedStatement[];
+  /**
    * Every claim found, in order: one entry for one claim, `[]` for none.
    * Each carries `positions` (see {@link ClaimLocation}).
+   * @deprecated Read `statements` instead.
    */
   claims?: ExtractedClaim[];
-  /** @deprecated Read `claims[0].claim`. The first claim, `""` for none. */
+  /** @deprecated Read `statements[0].statement`. The first claim, `""` for none. */
   claim?: string;
-  /** @deprecated Read `claims`. Every claim when there are several, `[]` for one. */
+  /** @deprecated Read `statements`. Every claim when there are several, `[]` for one. */
   identified_claims?: string[];
   /**
    * @deprecated Always empty since 2026-09-12. Kept because the server still
@@ -537,6 +552,12 @@ export interface ExtractedClaims extends RawBody, ResponseMeta {
    */
   locations?: ClaimLocation[] | null;
 }
+
+/** Alias for {@link ExtractedClaims}. */
+export type ExtractResult = ExtractedClaims;
+
+/** Alias for {@link ExtractedClaims}. */
+export type ExtractResponse = ExtractedClaims;
 
 /** A page looked at while assessing a claim: its title and link. */
 export interface SearchedPage extends RawBody {
@@ -1598,6 +1619,38 @@ export type Confidence = ConfidenceBand;
 /** A check's depth: `"standard"` (10 credits) or `"low"` (5 credits, fewer sources). */
 export type Depth = "standard" | "low";
 
+/** Which verifier produced a {@link Finding}. */
+export type VerifierKind = "fact" | "citation" | "math" | "visual" | "logic";
+
+/** Lifecycle status of an individual {@link Finding}. */
+export type FindingStatus =
+  | "pending"
+  | "running"
+  | "verifying"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+/** Verdict label for `fact`, `math`, `visual`, and `logic` findings. */
+export type AccuracyVerdict =
+  | "Accurate"
+  | "Mostly accurate"
+  | "Mixed"
+  | "Mostly inaccurate"
+  | "Inaccurate"
+  | "No Public Record";
+
+/** Verdict label for `citation` findings. */
+export type CitationVerdict =
+  | "Supported"
+  | "Partly supported"
+  | "Contradicted"
+  | "Unsupported"
+  | "Not checked";
+
+/** Verdict label on a unified {@link Finding}. */
+export type FindingVerdict = AccuracyVerdict | CitationVerdict;
+
 /**
  * Where a review stands. `verifying` is skipped when no deep check was
  * planned; `completed`, `failed` and `cancelled` are terminal (`cancelled`: it
@@ -2162,6 +2215,97 @@ export interface ReviewCitationFailure extends RawBody {
   failure: ReviewFailureBlock | null;
 }
 
+/** Alias for {@link ReviewCitationRecord} used in `CitationRegistry`. */
+export type ReviewRegistered = ReviewCitationRecord;
+
+/** Alias for {@link ReviewCitationDifference} used in `CitationRegistry`. */
+export type ReviewMetadataDifference = ReviewCitationDifference;
+
+/** Alias for {@link ReviewFailureBlock} used in `Finding` and `CheckResult`. */
+export type Failure = ReviewFailureBlock;
+
+/** One minimal span replacement in the draft (`start`..`end` in Unicode code points of `text` as sent). */
+export interface SuggestedEditItem extends RawBody {
+  start: number;
+  end: number;
+  text: string;
+  replacement: string;
+}
+
+/** Suggested fix for an issue: a corrected standalone statement (`rewrite`) and minimal span replacements (`edits`). */
+export interface Suggestion extends RawBody {
+  rewrite: string | null;
+  edits: SuggestedEditItem[];
+}
+
+/** Fact-verifier (`verifier === "fact"`) provenance and score details on a {@link Finding}. */
+export interface FactFindingDetail extends RawBody {
+  depth: "quick" | "deep";
+  lenz_score: number | null;
+  previous_verdict: AccuracyVerdict | null;
+  verification_id: string | null;
+  url: string | null;
+  searched_pages: SearchedPage[];
+  sources: TraceSource[];
+  sources_researched: number | null;
+  evidence_count: number | null;
+}
+
+/** What the draft cited on a citation {@link Finding}. */
+export interface CitationCited extends RawBody {
+  reference: string | null;
+  url: string | null;
+  doi: string | null;
+  quotes: string[];
+}
+
+/** The source page Lenz read on a citation {@link Finding}. */
+export interface CitationSourcePage extends RawBody {
+  url: string | null;
+  title: string | null;
+  published_date: string | null;
+  language: string | null;
+  version: "published" | "accepted" | "submitted" | null;
+  read: "full" | "partial" | "not_found" | "none" | null;
+}
+
+/** Bibliographic registry record and any differences against what the draft cited. */
+export interface CitationRegistry extends RawBody {
+  registered: ReviewRegistered | null;
+  differences: ReviewMetadataDifference[];
+}
+
+/** Citation-verifier (`verifier === "citation"`) source and registry details on a {@link Finding}. */
+export interface CitationFindingDetail extends RawBody {
+  cited: CitationCited;
+  source: CitationSourcePage;
+  reason: string | null;
+  snippet: string | null;
+  missing_quote: string | null;
+  registry: CitationRegistry;
+  hint: string | null;
+}
+
+/** One verification finding produced by running a verifier (`fact`, `citation`, `math`, `visual`, `logic`) on a statement. */
+export interface Finding extends RawBody {
+  index: number;
+  verifier: VerifierKind;
+  status: FindingStatus;
+  is_issue: boolean;
+  statement: string | null;
+  positions: Position[] | null;
+  verdict: FindingVerdict | null;
+  confidence: "low" | "medium" | "high" | null;
+  rationale: string | null;
+  suggestion: Suggestion | null;
+  fact: FactFindingDetail | null;
+  citation: CitationFindingDetail | null;
+  failure: Failure | null;
+}
+
+/** Alias for {@link Finding}. */
+export type ReviewFinding = Finding;
+
 /** What both views of a review share. */
 export interface ReviewEnvelope extends RawBody, ResponseMeta {
   review_id: string;
@@ -2178,12 +2322,30 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
   credits: ReviewCredits;
   /** How long to wait before polling again; `null` once terminal. */
   poll_after_seconds: number | null;
-  /** Ordered by severity, then confidence, then position. */
+  /**
+   * Unified findings across all verifiers (`fact`, `citation`, `math`, `visual`, `logic`).
+   * In `view="full"`, every checked finding in review order; in `view="issues"`, only
+   * findings that need attention (`is_issue: true` ordered by severity, followed by failed findings).
+   */
+  findings: Finding[];
+  /**
+   * Ordered by severity, then confidence, then position.
+   * @deprecated Read `findings` (filtered by `is_issue: true` or `view: "issues"`).
+   */
   issues: ReviewIssue[];
+  /**
+   * @deprecated Read `findings` (`status === "failed"` or `failure !== null`).
+   */
   failures: ReviewFailure[];
-  /** Citations whose finding is an issue; `[]` when the check was not asked for. */
+  /**
+   * Citations whose finding is an issue; `[]` when the check was not asked for.
+   * @deprecated Read `findings` (`verifier === "citation"` and `is_issue === true`).
+   */
   citation_issues: ReviewCitationIssue[];
-  /** Citations whose check failed with nothing established; `[]` when not asked for. */
+  /**
+   * Citations whose check failed with nothing established; `[]` when not asked for.
+   * @deprecated Read `findings` (`verifier === "citation"` and `status === "failed"`).
+   */
   citation_failures: ReviewCitationFailure[];
   /**
    * Claims found past `maxAssessments`, in the draft's order: found but not
@@ -2207,11 +2369,17 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
   failure: ReviewFailureBlock | null;
 }
 
-/** `GET /reviews/{id}`: every claim, with the issues and failures. */
+/** `GET /reviews/{id}`: every finding, claim, and citation, with the issues and failures. */
 export interface ReviewFull extends ReviewEnvelope {
   view: "full";
+  /**
+   * @deprecated Read `findings`.
+   */
   claims: ReviewClaim[];
-  /** Every checked citation; `[]` when the check was not asked for. */
+  /**
+   * Every checked citation; `[]` when the check was not asked for.
+   * @deprecated Read `findings`.
+   */
   citations: ReviewCitation[];
 }
 
@@ -2689,4 +2857,133 @@ export interface ReviewExport {
   format: string;
   /** `"original"` if the uploaded file was annotated in-place, `"rebuilt"` if synthesized from text, or `null`. */
   source: string | null;
+}
+
+// ── Verifier check (`POST /check`, `GET /checks/{check_id}`, `POST /checks/{check_id}/cancel`) ──
+
+/** Lifecycle status of a `/check` run. */
+export type CheckStatus = "queued" | "running" | "verifying" | "completed" | "failed" | "cancelled";
+
+/**
+ * One item passed to `client.check({ items })` or `client.check({ statements })`:
+ * either a statement string, an {@link ExtractedStatement} (`{ statement, positions? }`),
+ * or a structured statement/citation item.
+ */
+export type CheckItemInput =
+  | string
+  | {
+      statement: string;
+      positions?: Position[] | null;
+      context?: string | null;
+      url?: string | null;
+      doi?: string | null;
+      cite?: string | null;
+      quotes?: string[] | null;
+      citedTitle?: string | null;
+      cited_title?: string | null;
+      citedAuthors?: string[] | null;
+      cited_authors?: string[] | null;
+      citedYear?: string | number | null;
+      cited_year?: string | number | null;
+      citedJournal?: string | null;
+      cited_journal?: string | null;
+      sourceText?: string | null;
+      source_text?: string | null;
+      publishedDate?: string | null;
+      published_date?: string | null;
+    };
+
+/** Options for `client.check(options)` (`POST /api/v1/check`). */
+export interface CheckOptions extends RequestOptions {
+  /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, `"visual"`, or `"logic"`). Defaults to `"fact"`. */
+  verifier?: VerifierKind;
+  /** Statements or structured items to check (1 to 20). */
+  items?: CheckItemInput[];
+  /** Alias for `items`: statements or structured items to check (1 to 20). */
+  statements?: CheckItemInput[];
+  /** Convenience for checking a single statement. */
+  statement?: string;
+  /** Depth for the `"fact"` verifier (`"quick"` or `"deep"`). Defaults to `"quick"`. */
+  depth?: "quick" | "deep";
+  /** Whether to generate suggested rewrites (`suggestion.rewrite`) for flagged statements. */
+  suggestRewrite?: boolean;
+  /** Snake_case alias for `suggestRewrite`. */
+  suggest_rewrite?: boolean;
+  /** Shared context or document passage for the statements (e.g. for `"math"` or `"logic"`). */
+  context?: string;
+  /** Output language code (ISO 639-1, or `"auto"`). */
+  language?: string;
+  /** Visibility for deep fact verifications (`"private"` or `"unlisted"`). */
+  visibility?: "private" | "unlisted";
+  /** Caller-supplied reference documents (up to 50). */
+  suppliedSources?: SuppliedSource[];
+  /** Snake_case alias for `suppliedSources`. */
+  supplied_sources?: SuppliedSource[];
+  /** Webhook URL for async checks (`depth: "deep"` or `verifier: "citation"`). */
+  webhookUrl?: string | null;
+  /** Snake_case alias for `webhookUrl`. */
+  webhook_url?: string | null;
+  /** Wait for completion on the initial request when supported. */
+  wait?: boolean;
+  /** Send an `Idempotency-Key` header (default `true`). */
+  idempotency?: boolean;
+  /** Explicit `Idempotency-Key` header. */
+  idempotencyKey?: string;
+  /** Snake_case alias for `idempotencyKey`. */
+  idempotency_key?: string;
+}
+
+/** Alias for {@link CheckOptions}. */
+export type CheckInput = CheckOptions;
+
+/** Options for `client.checkAndWait(options, waitOpts?)`. */
+export interface CheckAndWaitOptions extends CheckOptions {
+  /**
+   * Deadline for the wait in milliseconds, started after the submit.
+   * Default 600,000 ms (10 min). `0` or less reads the check once.
+   */
+  timeoutMs?: number;
+  /** Minimum polling interval in milliseconds. */
+  pollIntervalMs?: number;
+  /** Called with the check on intermediate polls. */
+  onProgress?: (check: CheckResult) => void;
+  /** Called with the check on every poll whose body changed. */
+  onUpdate?: (check: CheckResult) => void;
+  /** Cancel the check on the server (`POST /checks/{id}/cancel`) when `signal` fires after the check was accepted. */
+  cancelOnAbort?: boolean;
+}
+
+/** Full `/check` resource returned by `POST /api/v1/check`, `GET /api/v1/checks/{check_id}`, `checkAndWait()`, and `cancelCheck()`. */
+export interface CheckResult extends RawBody, ResponseMeta {
+  check_id: string;
+  verifier: VerifierKind;
+  status: CheckStatus;
+  outcome: ReviewOutcome | null;
+  created_at: string;
+  completed_at: string | null;
+  language: string;
+  poll_after_seconds: number | null;
+  credits: ReviewCredits;
+  findings: Finding[];
+  failure: Failure | null;
+  /**
+   * `true` when a 409 `idempotency_conflict` that names the check settled the
+   * call (`httpStatus` 409), `false` on a normal 200/202 response.
+   * Non-enumerable, like `raw`.
+   */
+  readonly settledByConflict?: boolean;
+}
+
+/** Alias for {@link CheckResult}. */
+export type Check = CheckResult;
+
+/** Wire payload for `check.completed` / `check.failed` / `check.cancelled` webhooks. */
+export interface CheckWebhookPayload extends RawBody {
+  event: "check.completed" | "check.failed" | "check.cancelled";
+  event_id: string;
+  check_id: string;
+  status: "completed" | "failed" | "cancelled";
+  check: CheckResult;
+  attempt: number;
+  delivered_at: string;
 }
