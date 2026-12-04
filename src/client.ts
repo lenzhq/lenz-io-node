@@ -3852,6 +3852,7 @@ export class Lenz {
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
       ...(options.headers !== undefined ? { headers: options.headers } : {}),
       ...(options.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}),
+      ...(options.pollIntervalMs !== undefined ? { pollIntervalMs: options.pollIntervalMs } : {}),
       ...waitOpts,
       ...(cancelOnAbort ? { cancelOnAbort: true } : {}),
     };
@@ -3916,9 +3917,7 @@ export class Lenz {
           ? keepRaw(raw, withCheckDefaults(normalizeCheck(raw), true))
           : raw;
       },
-      isBody: (body): body is CheckResult =>
-        isCheckBody(body, checkId) &&
-        Array.isArray((body as unknown as Record<string, unknown>)["findings"]),
+      isBody: (body): body is CheckResult => isCheckBody(body, checkId),
       failed: (check) => new CheckFailedError(withCheckDefaults(check)),
       timedOut: (last) => new CheckTimeoutError(checkId, last, timeoutMs),
       onUpdate,

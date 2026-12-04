@@ -423,11 +423,12 @@ function buildEvent(payload: Record<string, unknown>): WebhookEvent {
   if (event === "check.completed" || event === "check.failed" || event === "check.cancelled") {
     const check = payload["check"];
     if (check && typeof check === "object" && !Array.isArray(check)) {
+      const checkObj = check as Record<string, unknown>;
       return {
         ...base,
         event,
         eventId: String(payload["event_id"] ?? ""),
-        checkId: String(payload["check_id"] ?? ""),
+        checkId: String(payload["check_id"] ?? checkObj["check_id"] ?? ""),
         check: withCheckDefaults(check) as CheckResult,
         raw: payload as CheckWebhookPayload & Record<string, unknown>,
       };
