@@ -51,6 +51,21 @@ const REVIEW_COMPLETED = fixture("review_completed.json");
 const CITECHECK_ACCEPTED = fixture("citecheck_accepted.json");
 const CITECHECK_ID = String(CITECHECK_ACCEPTED["citecheck_id"]);
 const CITECHECK_COMPLETED = fixture("citecheck_completed.json");
+const CHECK_ID = "chk_1";
+const CHECK_QUEUED = { check_id: CHECK_ID, verifier: "fact", status: "queued" };
+const CHECK_COMPLETED = {
+  check_id: CHECK_ID,
+  verifier: "fact",
+  status: "completed",
+  outcome: "clean",
+  created_at: "2026-10-11T10:00:00Z",
+  completed_at: "2026-10-11T10:00:10Z",
+  language: "en",
+  poll_after_seconds: null,
+  credits: { charged: 1 },
+  findings: [],
+  failure: null,
+};
 const LIST = (page: number, n: number, total: number) => ({
   items: Array.from({ length: n }, (_, i) => ({ verification_id: `v${page}${i}` })),
   total,
@@ -244,6 +259,27 @@ const METHODS: Method[] = [
     run: (c, o) => c.cancelCitecheck(CITECHECK_ID, o),
   },
   {
+    name: "check",
+    python: "check",
+    takes: "all",
+    replies: [{ status: 200, body: CHECK_COMPLETED }],
+    run: (c, o) => c.check({ items: ["a"], idempotencyKey: "k-chk" }, o),
+  },
+  {
+    name: "getCheck",
+    python: "get_check",
+    takes: "all",
+    replies: [{ body: CHECK_COMPLETED }],
+    run: (c, o) => c.getCheck(CHECK_ID, o),
+  },
+  {
+    name: "cancelCheck",
+    python: "cancel_check",
+    takes: "all",
+    replies: [{ body: { ...CHECK_COMPLETED, status: "cancelled" } }],
+    run: (c, o) => c.cancelCheck(CHECK_ID, o),
+  },
+  {
     name: "verifications.list",
     python: "verifications.list",
     takes: "all",
@@ -343,6 +379,17 @@ const METHODS: Method[] = [
       { body: CITECHECK_COMPLETED },
     ],
     run: (c, o) => c.citecheckAndWait({ text: "t" }, { ...o }),
+  },
+  {
+    name: "checkAndWait",
+    python: "check_and_wait",
+    takes: "submitWait",
+    replies: [
+      { status: 202, body: CHECK_QUEUED },
+      { body: { ...CHECK_COMPLETED, status: "running", poll_after_seconds: 5 } },
+      { body: CHECK_COMPLETED },
+    ],
+    run: (c, o) => c.checkAndWait({ items: ["a"], idempotencyKey: "k-cw" }, { ...o }),
   },
 ];
 

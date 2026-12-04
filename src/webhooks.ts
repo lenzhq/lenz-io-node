@@ -28,7 +28,7 @@ function argumentError(
   err.param = param;
   return err;
 }
-import { withCitecheckDefaults, withReviewDefaults } from "./reviewDefaults.js";
+import { withCheckDefaults, withCitecheckDefaults, withReviewDefaults } from "./reviewDefaults.js";
 import {
   normalizeOptions,
   normalizeWebhookStatus,
@@ -37,7 +37,15 @@ import {
 } from "./compat.js";
 import { asObject, has } from "./events.js";
 import type { WebhookEvent, WebhookEventBase } from "./events.js";
-import type { Citecheck, Coverage, ReviewFailureBlock, ReviewFull, TaskStatus } from "./types.js";
+import type {
+  CheckResult,
+  CheckWebhookPayload,
+  Citecheck,
+  Coverage,
+  ReviewFailureBlock,
+  ReviewFull,
+  TaskStatus,
+} from "./types.js";
 
 export const SIGNATURE_HEADER = "X-Lenz-Signature";
 const SIGNATURE_PREFIX = "sha256=";
@@ -222,6 +230,11 @@ export async function verifySignatureAsync(
 
 export type {
   CertificateTimestamped,
+  CheckCancelled,
+  CheckCompleted,
+  CheckEvent,
+  CheckEventBase,
+  CheckFailed,
   CitecheckCancelled,
   CitecheckCompleted,
   CitecheckEvent,
@@ -293,6 +306,7 @@ function buildEvent(payload: Record<string, unknown>): WebhookEvent {
         verification?.task_id ??
         payload["review_id"] ??
         payload["citecheck_id"] ??
+        payload["check_id"] ??
         "",
     ),
     attempt: Number(payload["attempt"] ?? 1) || 1,
@@ -403,6 +417,20 @@ function buildEvent(payload: Record<string, unknown>): WebhookEvent {
         eventId: String(payload["event_id"] ?? ""),
         citecheckId: String(payload["citecheck_id"] ?? ""),
         citecheck: withCitecheckDefaults(check) as Citecheck,
+      };
+    }
+  }
+  if (event === "check.completed" || event === "check.failed" || event === "check.cancelled") {
+    const check = payload["check"];
+    if (check && typeof check === "object" && !Array.isArray(check)) {
+      const checkObj = check as Record<string, unknown>;
+      return {
+        ...base,
+        event,
+        eventId: String(payload["event_id"] ?? ""),
+        checkId: String(payload["check_id"] ?? checkObj["check_id"] ?? ""),
+        check: withCheckDefaults(check) as CheckResult,
+        raw: payload as CheckWebhookPayload & Record<string, unknown>,
       };
     }
   }

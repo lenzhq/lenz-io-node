@@ -2,13 +2,12 @@
 
 Official Node SDK for the [Lenz Accuracy Verification API](https://lenz.io/developers) — check the facts, figures, and citations in your work.
 
-**Five API calls: one research-depth ladder, one call that runs it on a whole draft, and the citation check on its own.**
-
-- `extract` — pull verifiable claims out of any text or a public web page, Google Doc, direct PDF URL (.pdf and arxiv.org/pdf/<id>), YouTube URL, or direct image (.png, .jpg, .webp), optionally narrowed with a `focus`. Free, 1000 calls/account/day (shared across your API keys).
+- `review` — review a whole draft (text, document, image, audio, or URL) in one async call: extracts checkable statements, runs verifiers (`fact`, `citation`, `math`, `visual`, `logic`), escalates doubtful factual statements to deep verification, and returns unified `findings[]` with `suggestion` (`rewrite` and `edits`).
+- `extract` — pull checkable statements (`statements[].statement`, `statements[].positions`) out of any text, public URL (web page, Google Doc, direct PDF URL, YouTube URL, direct image/audio), or uploaded file (`.docx`, `.pdf`, `.png`, `.jpg`, `.webp`, `.mp3`, `.m4a`, `.wav`, `.ogg`, `.webm`), optionally narrowed with a `focus`. Free, 1000 calls/account/day (shared across your API keys).
+- `check` — run a specific verifier (`fact` at `quick` or `deep` depth, `citation`, `math`, or `logic`) on 1 to 20 statements and get back `findings[]`.
 - `assess` — fast 3-model panel verdict in ~15s; one claim, or up to 20 claims in one call. Sync, paid.
 - `verify` — full multi-model pipeline with citations in ~90s. Async, paid.
 - `citecheck` — the citation check on its own: does each source a draft cites say what the draft says? Async.
-- `review` — the ladder on a draft (text, document, or URL) in one async call, its citations too if asked: its claims, a quick verdict on each, a deep check on the doubtful ones, issues, with rewrites.
 
 Built for teams whose AI output is async or document-shaped: legal-memo
 generators, deep-research products, due-diligence platforms, vertical
@@ -27,16 +26,37 @@ import { Lenz } from "lenz-io";
 
 const client = new Lenz(); // reads LENZ_API_KEY
 
-const { claims } = await client.assess({ claim: "The Eiffel Tower is in Berlin." });
-for (const row of claims) {
-  if (row.status === "failed") console.log("No verdict:", row.failure?.hint);
-  else console.log(row.verdict, row.confidence, row.claim); // False high The Eiffel Tower is in Berlin.
+// 1. Review a draft end-to-end (/review -> review.findings)
+const review = await client.reviewAndWait({
+  text: "The EU AI Act entered into force on 1 August 2024. Fines reach 7% of global annual turnover.",
+  maxCitations: 20,
+  suggestEdits: true,
+});
+console.log(review.outcome); // clean | issues_found | incomplete | unchecked
+for (const f of review.findings) {
+  console.log(f.verifier, f.verdict, f.confidence, f.statement);
+  if (f.suggestion?.rewrite) console.log("  Suggested rewrite:", f.suggestion.rewrite);
+}
+
+// 2. Extract statements from text or a file (/extract -> extracted.statements)
+const extracted = await client.extract({
+  text: "Acme Corp announced Q3 earnings of $12M, beating expectations.",
+  locate: true,
+});
+for (const s of extracted.statements ?? []) {
+  console.log(s.statement, s.positions);
+}
+
+// 3. Check statements with a specific verifier (/check -> check.findings)
+const check = await client.checkAndWait({
+  verifier: "fact",
+  depth: "quick",
+  items: ["The Eiffel Tower is in Berlin."],
+});
+for (const f of check.findings) {
+  console.log(f.verdict, f.confidence, f.statement);
 }
 ```
-
-`assess` is the quick check: a verdict and a confidence for each claim in
-about 15-20 seconds, 1 credit a claim. For sources and a 1-10 score, deep-check
-a claim with `verify` (below); to check a whole draft, `review` it.
 
 ## Review a draft
 
@@ -54,23 +74,19 @@ practices reach 7% of global annual turnover. About 40% of European
 companies had started compliance work by the end of 2024.
 `;
 
-// One call: extract, assess, and verify the doubtful claims (async, 2–4 min)
-const review = await client.reviewAndWait({ text: draft });
+// One call: extract, assess, and verify the doubtful statements (async, 2–4 min)
+const review = await client.reviewAndWait({ text: draft, maxCitations: 20, suggestEdits: true });
 console.log(review.outcome); // clean | issues_found | incomplete | unchecked
-for (const i of review.issues) {
-  console.log(i.verdict, i.confidence, i.claim);
-  if (i.suggested_rewrite) console.log("  Suggested rewrite:", i.suggested_rewrite);
+for (const f of review.findings) {
+  if (f.is_issue) {
+    console.log(f.verifier, f.verdict, f.confidence, f.statement);
+    if (f.suggestion?.rewrite) console.log("  Suggested rewrite:", f.suggestion.rewrite);
+  }
 }
-
-// Past the cap: send the remaining claims to /verify in one batch
-const capped = review.claims
-  .filter((c) => c.escalation?.disposition === "cap")
-  .map((c) => ({ claim: c.claim }));
-const results = capped.length ? await client.verifyBatchAndWait({ claims: capped }) : [];
 ```
 
-`review` reads the draft's claims (up to 30, most check-worthy first), gives
-each a quick `assess` verdict, and sends the ones whose quick verdict is
+`review` reads the draft's statements (up to 30, most check-worthy first), gives
+each a quick verdict, and sends the ones whose quick verdict is
 `False`, `Mostly False`, `Mixed` or `No Public Record`, or whose confidence is
 `low`, through the full `verify` pipeline, up to five. Change the rule with the flat options:
 
@@ -81,15 +97,15 @@ await client.review({
   confidence: ["low", "medium"], // quick confidence bands that do ([] = none)
   maxAssessments: 10, // how many claims get a quick verdict (0-50, default 30)
   maxVerifications: 3, // the deep-check cap (0 = quick verdicts only)
-  depth: "low", // depth of every deep check
 });
 ```
 
 - **`outcome`** is the field to branch on once the review ends: `clean`,
   `issues_found`, `incomplete` (a check failed) or `unchecked` (the review
-  failed before it assessed anything). `clean` covers the claims the review
-  selected, at the depth its policy chose.
-- **`issues`** are the claims whose final verdict is `False`, `Mostly False`
+  failed before it assessed anything). `clean` covers the statements the review
+  selected.
+- **`findings`** lists every checked finding across all verifiers (`fact`, `citation`, `math`, `visual`, `logic`) in review order (`view: "full"`), or only findings that need attention (`is_issue: true` and failed findings) when polled with `{ view: "issues" }`. Each `Finding` carries `verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict` (`Accurate`, `Mostly accurate`, `Mixed`, `Mostly inaccurate`, `Inaccurate`, or `No Public Record` for `fact`/`math`/`visual`/`logic`; `Supported`, `Partly supported`, `Contradicted`, `Unsupported`, or `Not checked` for `citation`), `confidence`, `rationale`, `suggestion` (`{ rewrite, edits }`), `fact` (`FactFindingDetail | null`), `citation` (`CitationFindingDetail | null`), and `failure`.
+- **`issues`** (deprecated: read `findings`) are the claims whose final verdict is `False`, `Mostly False`
   or `Mixed`, or `"No Public Record"` (from a deep check, or a final quick check); a completed deep check overrides the quick verdict. A deep-checked
   issue carries `key_finding`, `verification_id` and `suggested_rewrite`; an
   issue that stayed on its quick verdict carries `rationale` and an
@@ -99,14 +115,14 @@ await client.review({
   (`suggestEdits: true`). It is not verified itself: review it, or run it
   through `verify`, before you use it.
 - **`failures`** lists the claims outside the issues whose check failed.
-- **`positions`** on each claim row says where the draft makes the claim
+- **`positions`** on each finding or claim row says where the draft makes the statement
   (every place, at most 10), and **`more_claim_locations`** gives
   `{ claim, positions }` for each of `more_claims`, in the same order. A
-  review checks only the claims it traced back to the draft. A `Position` is
+  review checks only the statements it traced back to the draft. A `Position` is
   `{ start, end, text }`: `start` / `end` count code points, so slice with
   `Array.from(text).slice(start, end).join("")`, and `text` is the passage.
   For a URL draft `start` / `end` are `null` and `text` still carries the
-  passage. `positions` is `null` when the claim could not be located.
+  passage. `positions` is `null` when the statement could not be located.
 
 **Checking the draft's sources.** `maxCitations: N` (1-20) also checks the
 draft's first N citations, its links and DOIs: does each source say what the
@@ -119,46 +135,37 @@ claim.
 const review = await client.reviewAndWait({ text: draft, maxCitations: 20, maxAssessments: 0 });
 const s = review.summary;
 console.log(`${s.citations_found} found, ${s.citations_selected} checked`);
-for (const c of review.citation_issues) {
-  // most serious first
-  console.log(c.finding, c.cited_url ?? c.doi, c.statement);
-  if (c.snippet) console.log("  The source says:", c.snippet);
+for (const f of review.findings) {
+  if (f.verifier === "citation" && f.is_issue) {
+    console.log(
+      f.verdict,
+      f.citation?.reason,
+      f.citation?.cited.url ?? f.citation?.cited.doi,
+      f.statement,
+    );
+    if (f.citation?.snippet) console.log("  The source says:", f.citation.snippet);
+  }
 }
 ```
 
-`finding` is one of `doi_not_found`, `page_not_found`, `contradicted`,
-`quote_not_in_source`, `not_in_source` or `metadata_mismatch`, most serious
-first. `partly_supported` (the source backs part of the statement) is reported
-in `citations` with its snippet, but it is not an issue: `is_issue` is false
-and it is not in `citation_issues`. `citations` lists every checked
-citation with its `check`; a row that could not be checked says why in
-`check.unchecked_reason` and what to do in `check.hint`, and
-`citation_failures` lists the ones that failed on our side. A citation issue
-makes `outcome` `issues_found` even when `issues` is empty. `rationale` is a
-reviewer's note, not a checked source; `snippet` is the passage from the page.
-`more_claims` and `more_citations` list what the draft holds past
-`maxAssessments` and `maxCitations`: found, not checked, to send in a later
-request. Leave `maxCitations` out (or `0`) and no citation is checked.
+Citation findings in `review.findings` carry `verdict` (`Supported`, `Partly supported`, `Contradicted`, `Unsupported`, or `Not checked`) and `citation` (`cited`, `source`, `reason`, `snippet`, `missing_quote`, `registry`, `hint`). When `verdict` is `Unsupported`, `citation.reason` names the specific reason (`doi_not_found`, `page_not_found`, `quote_not_in_source`, `not_in_source`, or `metadata_mismatch`). `Partly supported` (the source backs part of the statement) is reported with its snippet, but `is_issue` is false. A citation issue makes `outcome` `issues_found`. `more_claims` and `more_citations` list what the draft holds past `maxAssessments` and `maxCitations`: found, not checked, to send in a later request. Leave `maxCitations` out (or `0`) and no citation is checked.
 
-**Suggested edits.** `suggestEdits: true` also returns, for each claim with a
-suggested rewrite (from its deep check, or from its quick check when it stayed
-on the quick verdict), the smallest edits to the draft that make it say what
-the rewrite says, in the draft's own language. They cost no extra credits, and
-the review completes once they are settled. Each claim row
-(and its issue) carries `suggested_edits`: `status` `"pending"` or
-`"completed"`, and `edits`, each a span of the `text` you sent (`start`/`end` in
+**Suggested edits.** `suggestEdits: true` also returns, for each finding with a
+suggested rewrite, the smallest edits to the draft that make it say what
+the rewrite says, in the draft's own language (`finding.suggestion.edits`). They cost no extra credits, and
+the review completes once they are settled. Each edit is a span of the `text` you sent (`start`/`end` in
 code points, `text` the exact slice) and its `replacement`. An empty `edits`
 means no edit could be made safely, or it could not be computed. They are not
-themselves verified. Two claims that share a passage can return overlapping
+themselves verified. Two findings that share a passage can return overlapping
 edits: apply one of them.
 
-Offsets all index the text you sent, so apply every claim's edits together,
+Offsets all index the text you sent, so apply every finding's edits together,
 from the end of the text back:
 
 ```ts
 const review = await client.reviewAndWait({ text: draft, suggestEdits: true });
-const edits = review.claims
-  .flatMap((c) => c.suggested_edits?.edits ?? [])
+const edits = review.findings
+  .flatMap((f) => f.suggestion?.edits ?? [])
   .sort((a, b) => b.start - a.start);
 const chars = Array.from(draft); // code points
 let takenFrom = chars.length;
@@ -180,7 +187,7 @@ the review, so you can show the quick verdicts as they land. It throws
 default); the review keeps running, so read it later with
 `client.getReview(reviewId)`. Without waiting: `client.review(...)` returns
 `{ review_id }`, and `client.getReview(reviewId, { view: "issues" })` returns
-the review without its `claims`.
+the review with only its flagged and failed `findings`.
 
 **Listing reviews.** List your reviews, newest first, paginated or across all pages:
 
@@ -217,13 +224,41 @@ const doc = await client.exportReview(review.review_id);
 await writeFile(doc.filename ?? "annotated.docx", doc.data);
 ```
 
-Credits: 1 per claim assessed, plus 10 (5 at `depth: "low"`) per deep check,
+Credits: 1 per statement assessed, plus 10 per deep check,
 plus 1 per checked citation;
 `review.credits.charged` says what the review cost. A resend with the same
 `idempotencyKey` within 24 hours returns the same review; a new key is a new
 review.
 
 A runnable version is in [`examples/core/review-draft.ts`](examples/core/review-draft.ts).
+
+## Extract statements and check with a verifier
+
+Use `extract` (`POST /api/v1/extract`, `POST /api/v1/extract/file`) to pull checkable statements (`extracted.statements`) from text, URLs, or files, and `check` (`POST /api/v1/check`, `GET /api/v1/checks/{check_id}`) to run a specific verifier (`fact`, `citation`, `math`, or `logic`) on 1 to 20 statements:
+
+```ts
+const extracted = await client.extract({
+  text: "The Great Wall of China is visible from space. Water boils at 100°C at sea level.",
+  locate: true,
+});
+for (const s of extracted.statements ?? []) {
+  console.log(s.statement, s.positions);
+}
+
+// Run a quick or deep fact check, citation check, math check, or logic check:
+const check = await client.checkAndWait({
+  verifier: "fact",
+  depth: "quick",
+  items: extracted.statements ?? [],
+  suggestRewrite: true,
+});
+for (const f of check.findings) {
+  console.log(f.verifier, f.verdict, f.confidence, f.statement);
+  if (f.suggestion?.rewrite) console.log("  Suggested rewrite:", f.suggestion.rewrite);
+}
+```
+
+For asynchronous checks (`verifier: "fact"` with `depth: "deep"`, or `verifier: "citation"`), `client.check(...)` returns a queued `CheckResult` (`check_id`, `status: "queued"`) that you can poll with `client.getCheck(checkId)`, wait on with `client.checkAndWait(...)`, or cancel with `client.cancelCheck(checkId)`. Webhooks (`check.completed`, `check.failed`, `check.cancelled`) parse into `CheckCompleted`, `CheckFailed`, and `CheckCancelled`.
 
 ## Check a draft's citations
 
@@ -841,7 +876,6 @@ One balance per account, spent by every billable call:
 | Call                                   | Credits                                  |
 | -------------------------------------- | ---------------------------------------- |
 | `verify` (and `verifyBatch`, `select`) | **10** per claim                         |
-| `verify` with `depth: "low"`           | **5** per claim                          |
 | `assess`                               | 1 per claim; `Error` rows are free       |
 | `extract`                              | 0 — free, bounded by a daily cap instead |
 
@@ -853,7 +887,6 @@ u.credits.extra; // 200 — the non-expiring part of it
 u.credits.resets_at; // when the monthly allowance refills, or null
 
 u.costs["verify"]; // 10 credits per verification
-u.cost_options.verify.depth.low; // 5 — half price at depth: "low"
 u.verify.remaining; // 507 — the same balance, in verifications
 u.assess.remaining; // 5070 — and in assessments
 
@@ -876,35 +909,9 @@ one-off top-up balance) is the deprecated name of `bonus`. Both, like the
 existing code: `usage()` fills them in from `credits` and `costs` when the API
 sends only those.
 
-### Depth pricing
-
-`cost_options.verify.depth.low` is the price of a `depth: "low"` verification — half a
-standard one. `low` caps research breadth (fewer discovery queries, a hard
-extraction ceiling, no recovery fetch tiers) while every reasoning step runs
-the same models; it is not a model downgrade.
-
-It is a **price, not a capability**, which is why it is nested under
-`cost_options` rather than sitting in `costs` beside the four capability
-names. There is deliberately no `u.verify_low`
-block beside `u.verify` — it would report the same balance in a second unit.
-Divide the balance yourself when you want the count:
-
-```ts
-// Every level is optional: a server predating this field sends `{}`, and
-// the capability's default price in `costs` is the right fallback.
-const low = u.cost_options.verify?.depth?.low ?? u.costs["verify"];
-const lowDepthLeft = Math.floor(u.credits.remaining / low); // 1014
-```
-
-**You are charged for the depth you requested, not the one you were served.**
-The `depth` echoed on the completed verification is what the verdict was
-_produced_ with, so it can read `standard` on a `low` request — the echo
-describes the evidence behind the answer, the charge follows the request. A
-batch may mix depths and is billed per item.
-
 **A verdict served from the last hour's cache is free**, on `verify`,
-`assess` and `review` alike. The one exception is a `verify` that issues your
-business plan a new warranty certificate, charged at the depth you requested.
+`assess`, `check`, and `review` alike. The one exception is a `verify` that issues your
+business plan a new warranty certificate.
 
 ## Errors
 
@@ -939,9 +946,6 @@ try {
     console.error(exc.remaining); // 0 verifications left, or null if unreported
     console.error(exc.creditBalance); // 4 credits held, or null if unreported
     console.error(exc.cost); // 10 — what this call would have taken
-    // `cost` is depth-aware: a rejected depth: "low" verify reports 5, and a
-    // rejected batch mixing depths reports its real summed total. Read it
-    // rather than multiplying `requested` by a price you assumed.
     console.error(exc.resetsAt); // "2026-09-01T00:00:00+00:00", or null
     console.error(exc.upgradeUrl); // https://lenz.io/plans
   } else if (exc instanceof LenzAuthError) {
