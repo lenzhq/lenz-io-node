@@ -186,7 +186,6 @@ describe("reviewFile()", () => {
         verdicts: ["False", "Mixed"],
         confidence: ["high"],
         maxAssessments: 5,
-        depth: "standard",
         suggestEdits: true,
       },
       suppliedSources: [{ text: "https://example.com/source", title: "Source" }],
@@ -208,7 +207,6 @@ describe("reviewFile()", () => {
       verdicts: ["False", "Mixed"],
       confidence: ["high"],
       max_assessments: 5,
-      depth: "standard",
       suggest_edits: true,
     });
     expect(JSON.parse(String(body.get("supplied_sources")))).toEqual([

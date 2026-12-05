@@ -58,7 +58,13 @@ type WithoutNewValues<T> = T extends string | number | boolean | bigint | null |
                     : WithoutNewValues<T[K]>;
           } & (T extends { content_status: "available" | "purged" }
             ? { domain: string | null; entities: Old.ReviewEntity[] }
-            : unknown)
+            : unknown) &
+            (T extends { verdicts: unknown; confidence: unknown; max_verifications: number }
+              ? { depth: "standard" | "low" }
+              : unknown) &
+            (T extends { credits: unknown; costs: unknown; extract: unknown }
+              ? { cost_options: Record<string, Record<string, Record<string, number>>> }
+              : unknown)
         : T;
 
 type WithNewFields<T> = T extends string | number | boolean | bigint | null | undefined

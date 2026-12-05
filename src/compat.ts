@@ -474,6 +474,7 @@ export function normalizeUsage(body: unknown): unknown {
   if (c["bonus"] == null && c["extra"] != null) c["bonus"] = c["extra"];
   out["credits"] = c;
   out["quota_resets_at"] = c["resets_at"] ?? null;
+  if (!isObj(out["cost_options"])) out["cost_options"] = {};
   const costs = isObj(body["costs"]) ? body["costs"] : {};
   for (const cap of PROJECTED) {
     const cost = costs[cap];

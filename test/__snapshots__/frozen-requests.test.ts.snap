@@ -251,7 +251,7 @@ exports[`frozen: the request of every call form > review, every knob 1`] = `
 [
   [
     "POST https://lenz.io/api/v1/review",
-    "body: {"text":"draft","language":"de","webhook_url":"","visibility":"private","escalate":{"verdicts":["False"],"confidence":["low"],"max_assessments":5,"max_verifications":2,"depth":"low","max_citations":3,"suggest_edits":true}}",
+    "body: {"text":"draft","language":"de","webhook_url":"","visibility":"private","escalate":{"verdicts":["False"],"confidence":["low"],"max_assessments":5,"max_verifications":2,"max_citations":3,"suggest_edits":true}}",
     "User-Agent: lenz-io-node/<VERSION>",
     "Accept: application/json",
     "Idempotency-Key: frozen-r",

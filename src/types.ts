@@ -1101,6 +1101,9 @@ export interface Usage extends RawBody, ResponseMeta {
    * `standard` on a `low` request — the echo describes the evidence, the
    * charge follows the request.
    */
+  /**
+   * @deprecated Parameter-dependent prices (present only on legacy `2026-05-13` responses; `{}` on canonical `2026-10-11`).
+   */
   cost_options: Record<string, Record<string, Record<string, number>>>;
   /**
    * @deprecated Derive from {@link Usage.credits} and {@link Usage.costs}
@@ -1705,7 +1708,6 @@ export interface EscalationPolicy extends RawBody {
   confidence: ConfidenceBand[];
   max_verifications: number;
   max_assessments: number;
-  depth: "standard" | "low";
   /**
    * How many of the draft's citations the review checks; `0` (or `null` from
    * an older server) when it checks none.
@@ -2458,8 +2460,6 @@ export interface ReviewInput {
   maxAssessments?: number;
   /** The deep-check cap (0-20). Default 5; `0` makes an assess-only review. */
   maxVerifications?: number;
-  /** Depth of every deep check. Default `"standard"`. */
-  depth?: "standard" | "low";
   /**
    * Also check the draft's first N citations (1-20; links and DOIs, read from
    * `text`; keep a link as a markdown link, `[words](https://...)`): does
@@ -2763,7 +2763,6 @@ export interface ReviewEscalateOption {
   confidence?: ConfidenceBand[];
   maxAssessments?: number;
   maxVerifications?: number;
-  depth?: "standard" | "low";
   maxCitations?: number;
   suggestEdits?: boolean;
 }
@@ -2788,8 +2787,6 @@ export interface ReviewFileOptions extends RequestOptions {
   maxAssessments?: number;
   /** The deep-check cap (0-20). */
   maxVerifications?: number;
-  /** Depth of every deep check. Default `"standard"`. */
-  depth?: "standard" | "low";
   /** Also check the document's first N citations (1-20). */
   maxCitations?: number;
   /** Return suggested edits for claims with rewrites. */
