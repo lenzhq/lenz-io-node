@@ -2138,13 +2138,7 @@ const CHECK_REVIEW_ID_ALIASES: Readonly<Record<string, string>> = {
   reviewId: "review_id",
 };
 
-const CHECK_CITATION_INDEXES_ALIASES: Readonly<Record<string, string>> = {
-  citationIndexes: "citation_indexes",
-};
-
 const nullOrUndefinedIsAbsent: IsAbsent = (_snake, value) => value === undefined || value === null;
-
-const STATEMENT_VERIFIERS: ReadonlySet<string> = new Set(["fact", "math", "logic"]);
 
 const SUPPLIED_SOURCE_ALIASES: Readonly<Record<string, string>> = {
   publishedDate: "published_date",
@@ -2682,15 +2676,6 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
     reviewId = trimmed;
   }
 
-  checkAliases(
-    inputRecord,
-    CHECK_CITATION_INDEXES_ALIASES,
-    "check()",
-    nullOrUndefinedIsAbsent,
-    "citationIndexes",
-  );
-  const rawCitationIndexes = inputRecord["citation_indexes"] ?? inputRecord["citationIndexes"];
-
   const hasItems = input.items !== undefined;
   const hasStatements = input.statements !== undefined;
   const hasStatement = input.statement !== undefined;
@@ -2703,164 +2688,108 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
     );
   }
 
-  const body: Record<string, unknown> = { verifier };
-  if (reviewId !== undefined) body.review_id = reviewId;
+  const rawItems: CheckItemInput[] | undefined = hasItems
+    ? input.items
+    : hasStatements
+      ? input.statements
+      : hasStatement
+        ? [input.statement!]
+        : undefined;
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    throw blankInput(
+      rawItems === undefined ? BLANK_SENTENCES.absent("items") : "items is required.",
+      rawItems === undefined ? "blank_input" : "empty_list",
+      "Pass the statements to check as `items` or `statements`.",
+      hasStatements ? "statements" : "items",
+    );
+  }
 
-  if (rawCitationIndexes !== undefined && rawCitationIndexes !== null) {
-    if (!Array.isArray(rawCitationIndexes) || rawCitationIndexes.length === 0) {
-      throw blankInput(
-        "citationIndexes must contain 1 to 20 non-negative integers.",
-        Array.isArray(rawCitationIndexes) ? "empty_list" : "invalid_argument",
-        "Pass 1 to 20 occurrence indexes from the parent review's `more_citations`.",
-        "citationIndexes",
-      );
-    }
-    if (rawCitationIndexes.length > 20) {
-      throw argumentError(
-        "check(): citationIndexes accepts at most 20 indexes.",
-        "invalid_argument",
-        "citationIndexes",
-      );
-    }
-    for (let i = 0; i < rawCitationIndexes.length; i++) {
-      const idx = rawCitationIndexes[i];
-      if (typeof idx !== "number" || !Number.isInteger(idx) || idx < 0) {
-        throw argumentError(
-          `check(): citationIndexes[${i}] must be a non-negative integer.`,
-          "invalid_argument",
-          `citationIndexes[${i}]`,
-        );
-      }
-    }
-    if (verifier !== "citation") {
-      throw argumentError(
-        'check(): citationIndexes requires verifier: "citation".',
-        "conflicting_input",
-        "citationIndexes",
-      );
-    }
-    if (reviewId === undefined) {
-      throw argumentError(
-        "check(): citationIndexes requires reviewId.",
-        "conflicting_input",
-        "citationIndexes",
-      );
-    }
-    if (count > 0) {
-      throw argumentError(
-        "check(): citationIndexes cannot be combined with items, statements, or statement.",
-        "conflicting_input",
-        "citationIndexes",
-      );
-    }
-    body.citation_indexes = rawCitationIndexes;
-  } else {
-    const rawItems: CheckItemInput[] | undefined = hasItems
-      ? input.items
-      : hasStatements
-        ? input.statements
-        : hasStatement
-          ? [input.statement!]
-          : undefined;
-    if (!Array.isArray(rawItems) || rawItems.length === 0) {
-      throw blankInput(
-        rawItems === undefined ? BLANK_SENTENCES.absent("items") : "items is required.",
-        rawItems === undefined ? "blank_input" : "empty_list",
-        "Pass the statements to check as `items` or `statements`.",
-        hasStatements ? "statements" : "items",
-      );
-    }
-    const items = rawItems.map((item, i) => {
-      if (typeof item === "string") {
-        if (!hasText(item)) {
-          throw blankInput(
-            `items[${i}] is blank.`,
-            "blank_input",
-            "Each statement must be non-empty.",
-            `items[${i}]`,
-          );
-        }
-        return { statement: item };
-      }
-      if (item === null || typeof item !== "object" || Array.isArray(item)) {
-        throw argumentError(
-          `check(): items[${i}] must be a string or an object.`,
-          "invalid_argument",
-          `items[${i}]`,
-        );
-      }
-      const fields = item as Record<string, unknown>;
-      if (!hasText(fields["statement"])) {
+  const items = rawItems.map((item, i) => {
+    if (typeof item === "string") {
+      if (!hasText(item)) {
         throw blankInput(
           `items[${i}] is blank.`,
           "blank_input",
-          "Each item must have a non-empty `statement`.",
+          "Each statement must be non-empty.",
           `items[${i}]`,
         );
       }
-      checkAliases(
-        fields,
-        CITATION_PAIR_ALIASES,
-        `check() items[${i}]`,
-        undefinedIsAbsent,
+      return { statement: item };
+    }
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      throw argumentError(
+        `check(): items[${i}] must be a string or an object.`,
+        "invalid_argument",
         `items[${i}]`,
       );
-      checkAliases(
-        fields,
-        CHECK_REVIEW_INDEX_ALIASES,
-        `check() items[${i}]`,
-        nullOrUndefinedIsAbsent,
-        `items[${i}].reviewIndex`,
+    }
+    const fields = item as Record<string, unknown>;
+    checkAliases(
+      fields,
+      CITATION_PAIR_ALIASES,
+      `check() items[${i}]`,
+      undefinedIsAbsent,
+      `items[${i}]`,
+    );
+    checkAliases(
+      fields,
+      CHECK_REVIEW_INDEX_ALIASES,
+      `check() items[${i}]`,
+      nullOrUndefinedIsAbsent,
+      `items[${i}].reviewIndex`,
+    );
+    const wire = { ...toWireNames(fields, CITATION_PAIR_ALIASES) };
+    delete wire["reviewIndex"];
+    delete wire["review_index"];
+    const reviewIdx = fields["review_index"] ?? fields["reviewIndex"];
+    const hasReviewIdx = reviewIdx !== undefined && reviewIdx !== null;
+    if (hasReviewIdx) {
+      if (typeof reviewIdx !== "number" || !Number.isInteger(reviewIdx) || reviewIdx < 0) {
+        throw argumentError(
+          `check(): items[${i}].reviewIndex must be a non-negative integer.`,
+          "invalid_argument",
+          `items[${i}].reviewIndex`,
+        );
+      }
+      if (reviewId === undefined) {
+        throw argumentError(
+          `check(): items[${i}].reviewIndex requires reviewId.`,
+          "conflicting_input",
+          `items[${i}].reviewIndex`,
+        );
+      }
+      wire["review_index"] = reviewIdx;
+    }
+    if (!hasReviewIdx && !hasText(fields["statement"])) {
+      throw blankInput(
+        `items[${i}] is blank.`,
+        "blank_input",
+        "Each item must have a non-empty `statement`.",
+        `items[${i}]`,
       );
-      const wire = { ...toWireNames(fields, CITATION_PAIR_ALIASES) };
-      delete wire["reviewIndex"];
-      delete wire["review_index"];
-      const reviewIdx = fields["review_index"] ?? fields["reviewIndex"];
-      if (reviewIdx !== undefined && reviewIdx !== null) {
-        if (typeof reviewIdx !== "number" || !Number.isInteger(reviewIdx) || reviewIdx < 0) {
-          throw argumentError(
-            `check(): items[${i}].reviewIndex must be a non-negative integer.`,
-            "invalid_argument",
-            `items[${i}].reviewIndex`,
-          );
-        }
-        if (reviewId === undefined) {
-          throw argumentError(
-            `check(): items[${i}].reviewIndex requires reviewId.`,
-            "conflicting_input",
-            `items[${i}].reviewIndex`,
-          );
-        }
-        if (!STATEMENT_VERIFIERS.has(verifier)) {
-          throw argumentError(
-            `check(): items[${i}].reviewIndex is only supported for "fact", "math", and "logic" verifiers.`,
-            "conflicting_input",
-            `items[${i}].reviewIndex`,
-          );
-        }
-        wire["review_index"] = reviewIdx;
+    }
+    if (reviewId !== undefined) {
+      if (fields["context"] !== undefined && fields["context"] !== null) {
+        throw argumentError(
+          "When reviewId is set, context, excludeSources, suppliedSources, and positions are inherited from the review.",
+          "conflicting_input",
+          `items[${i}].context`,
+        );
       }
-      if (reviewId !== undefined) {
-        if (fields["context"] !== undefined && fields["context"] !== null) {
-          throw argumentError(
-            "When reviewId is set, context, excludeSources, suppliedSources, and positions are inherited from the review.",
-            "conflicting_input",
-            `items[${i}].context`,
-          );
-        }
-        if (fields["positions"] !== undefined && fields["positions"] !== null) {
-          throw argumentError(
-            "When reviewId is set, context, excludeSources, suppliedSources, and positions are inherited from the review.",
-            "conflicting_input",
-            `items[${i}].positions`,
-          );
-        }
+      if (fields["positions"] !== undefined && fields["positions"] !== null) {
+        throw argumentError(
+          "When reviewId is set, context, excludeSources, suppliedSources, and positions are inherited from the review.",
+          "conflicting_input",
+          `items[${i}].positions`,
+        );
       }
-      delete wire["positions"];
-      return wire;
-    });
-    body.items = items;
-  }
+    }
+    delete wire["positions"];
+    return wire;
+  });
+
+  const body: Record<string, unknown> = { verifier, items };
+  if (reviewId !== undefined) body.review_id = reviewId;
   const suggestRewrite = input.suggestRewrite ?? input.suggest_rewrite;
   if (suggestRewrite !== undefined) body.suggest_rewrite = suggestRewrite;
   if (input.context !== undefined) {

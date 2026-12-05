@@ -2875,8 +2875,9 @@ export type CheckStatus = "queued" | "running" | "verifying" | "completed" | "fa
 export type CheckItemInput =
   | string
   | {
-      statement: string;
-      /** With `reviewId` on statement verifiers (`"fact"`, `"math"`, `"logic"`): 0-based statement index in the parent review. */
+      /** Statement text to check (optional when `reviewId` and `reviewIndex` / `review_index` are set). */
+      statement?: string;
+      /** With `reviewId`: 0-based statement or citation occurrence index in the parent review. */
       reviewIndex?: number | null;
       /** Snake_case alias for `reviewIndex`. */
       review_index?: number | null;
@@ -2913,15 +2914,7 @@ export interface CheckOptions extends RequestOptions {
   reviewId?: string | null;
   /** Snake_case alias for `reviewId`. */
   review_id?: string | null;
-  /**
-   * With `verifier: "citation"` and `reviewId`: 1 to 20 occurrence indexes from
-   * the parent review's `more_citations[].index` to check against the parent draft
-   * (omit `items` / `statements` / `statement` when set).
-   */
-  citationIndexes?: number[] | null;
-  /** Snake_case alias for `citationIndexes`. */
-  citation_indexes?: number[] | null;
-  /** Statements or structured items to check (1 to 20; omit when using `citationIndexes`). */
+  /** Statements or structured items to check (1 to 20). */
   items?: CheckItemInput[];
   /** Alias for `items`: statements or structured items to check (1 to 20). */
   statements?: CheckItemInput[];

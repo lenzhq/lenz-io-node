@@ -625,17 +625,6 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
     });
     await expect(
       client.check({
-        verifier: "citation",
-        reviewId: "rev_1",
-        items: [{ statement: "a", reviewIndex: 0 }],
-      }),
-    ).rejects.toMatchObject({
-      name: "LenzValidationError",
-      code: "conflicting_input",
-      param: "items[0].reviewIndex",
-    });
-    await expect(
-      client.check({
         reviewId: "rev_1",
         items: [{ statement: "a", reviewIndex: 1, review_index: 2 }],
       }),
@@ -689,101 +678,9 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
       code: "conflicting_input",
       param: "items[0].positions",
     });
-    // citationIndexes shape checks run before verifier/reviewId/items conflict checks
-    await expect(
-      client.check({
-        verifier: "fact",
-        reviewId: "rev_1",
-        citationIndexes: 5 as unknown as number[],
-      }),
-    ).rejects.toMatchObject({
-      name: "LenzValidationError",
-      code: "invalid_argument",
-      param: "citationIndexes",
-    });
-    await expect(
-      client.check({
-        verifier: "citation",
-        reviewId: "rev_1",
-        citationIndexes: Array.from({ length: 21 }, (_, i) => i),
-      }),
-    ).rejects.toMatchObject({
-      name: "LenzValidationError",
-      code: "invalid_argument",
-      param: "citationIndexes",
-    });
-    for (const bad of [[-1], [1.5], ["1" as unknown as number]]) {
-      await expect(
-        client.check({
-          verifier: "citation",
-          reviewId: "rev_1",
-          citationIndexes: bad,
-        }),
-      ).rejects.toMatchObject({
-        name: "LenzValidationError",
-        code: "invalid_argument",
-        param: "citationIndexes[0]",
-      });
-    }
-    await expect(
-      client.check({
-        verifier: "fact",
-        reviewId: "rev_1",
-        citationIndexes: [0],
-      }),
-    ).rejects.toMatchObject({
-      name: "LenzValidationError",
-      code: "conflicting_input",
-      param: "citationIndexes",
-    });
-    await expect(
-      client.check({
-        verifier: "citation",
-        citationIndexes: [0],
-      }),
-    ).rejects.toMatchObject({
-      name: "LenzValidationError",
-      code: "conflicting_input",
-      param: "citationIndexes",
-    });
-    await expect(
-      client.check({
-        verifier: "citation",
-        reviewId: "rev_1",
-        citationIndexes: [0],
-        items: ["a"],
-      }),
-    ).rejects.toMatchObject({
-      name: "LenzValidationError",
-      code: "conflicting_input",
-      param: "citationIndexes",
-    });
-    await expect(
-      client.check({
-        verifier: "citation",
-        reviewId: "rev_1",
-        citationIndexes: [],
-      }),
-    ).rejects.toMatchObject({
-      name: "LenzValidationError",
-      code: "empty_list",
-      param: "citationIndexes",
-    });
-    await expect(
-      client.check({
-        verifier: "citation",
-        reviewId: "rev_1",
-        citationIndexes: [0],
-        citation_indexes: [1],
-      }),
-    ).rejects.toMatchObject({
-      name: "LenzValidationError",
-      code: "conflicting_input",
-      param: "citationIndexes",
-    });
   });
 
-  it("serializes reviewId, items[].reviewIndex, and citationIndexes on POST /check and checkAndWait", async () => {
+  it("serializes reviewId and items[].reviewIndex across all verifiers on POST /check and checkAndWait", async () => {
     const sentBodies: Record<string, unknown>[] = [];
     const client = new Lenz({
       apiKey: "lenz_test",
@@ -817,8 +714,7 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
       verifier: "fact",
       reviewId: null,
       review_id: "rev_parent1",
-      citationIndexes: null,
-      items: [{ statement: "Snake review_index", reviewIndex: null, review_index: 12 }],
+      items: [{ reviewIndex: null, review_index: 12 }],
     });
     await client.checkAndWait({
       verifier: "fact",
@@ -829,13 +725,7 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
     await client.check({
       verifier: "citation",
       review_id: "rev_parent1",
-      citationIndexes: [2, 5],
-    });
-    await client.check({
-      verifier: "citation",
-      reviewId: "rev_parent1",
-      citationIndexes: null,
-      citation_indexes: [7],
+      items: [{ reviewIndex: 2 }, { review_index: 5 }],
     });
 
     expect(sentBodies[0]).toEqual({
@@ -846,7 +736,7 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
     expect(sentBodies[1]).toEqual({
       verifier: "fact",
       review_id: "rev_parent1",
-      items: [{ statement: "Snake review_index", review_index: 12 }],
+      items: [{ review_index: 12 }],
     });
     expect(sentBodies[2]).toEqual({
       verifier: "fact",
@@ -856,12 +746,7 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
     expect(sentBodies[3]).toEqual({
       verifier: "citation",
       review_id: "rev_parent1",
-      citation_indexes: [2, 5],
-    });
-    expect(sentBodies[4]).toEqual({
-      verifier: "citation",
-      review_id: "rev_parent1",
-      citation_indexes: [7],
+      items: [{ review_index: 2 }, { review_index: 5 }],
     });
   });
 });
