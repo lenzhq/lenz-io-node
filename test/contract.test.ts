@@ -67,7 +67,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
     "locations",
   ]),
   ExtractedStatement: new Set(["statement", "positions"]),
-  ClaimLocation: new Set(["claim", "positions"]),
+  ClaimLocation: new Set(["claim", "positions", "index"]),
   Position: new Set(["start", "end", "text"]),
   SearchedPage: new Set(["title", "url"]),
   AssessResponse: new Set([
@@ -231,6 +231,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
     "failures",
     "citation_issues",
     "citation_failures",
+    "unchecked",
     "more_claims",
     "more_claim_locations",
     "more_citations",
@@ -256,11 +257,13 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
     "failures",
     "citation_issues",
     "citation_failures",
+    "unchecked",
     "more_claims",
     "more_claim_locations",
     "more_citations",
     "failure",
   ]),
+  UncheckedItem: new Set(["verifier", "index", "statement", "citation", "positions"]),
   EscalationPolicy: new Set([
     "verdicts",
     "confidence",
@@ -534,6 +537,7 @@ const REVIEW_ENVELOPE_NESTED: Record<string, string | null> = {
   failures: "ReviewFailure",
   citation_issues: "ReviewCitationIssue",
   citation_failures: "ReviewCitationFailure",
+  unchecked: "UncheckedItem",
   more_claim_locations: "ClaimLocation",
   more_citations: "ReviewMoreCitation",
   failure: "ReviewFailureBlock",
@@ -542,6 +546,7 @@ const REVIEW_ENVELOPE_NESTED: Record<string, string | null> = {
 const NESTED: Record<string, Record<string, string | null>> = {
   ReviewFull: { ...REVIEW_ENVELOPE_NESTED, claims: "ReviewClaim", citations: "ReviewCitation" },
   ReviewIssues: REVIEW_ENVELOPE_NESTED,
+  UncheckedItem: { positions: "Position" },
   ReviewSummary: {
     assessments: "ReviewAssessmentCounts",
     verifications: "ReviewVerificationCounts",

@@ -478,7 +478,12 @@ export interface Position extends RawBody {
 export interface ClaimLocation extends RawBody {
   claim: string;
   positions: Position[] | null;
+  /** 0-based statement index in the parent review (`more_claim_locations` on `/reviews/{id}`). */
+  index?: number | null;
 }
+
+/** Alias for {@link ClaimLocation} used by `ReviewEnvelope.more_claim_locations`. */
+export type MoreClaimLocation = ClaimLocation;
 
 /**
  * One claim `extract` found, with where the text makes it (`positions`,
@@ -2294,6 +2299,19 @@ export interface Finding extends RawBody {
   failure: Failure | null;
 }
 
+/**
+ * One unchecked statement or citation found past the review's budget
+ * (`ReviewEnvelope.unchecked`). Pass directly inside `client.check({ reviewId, items: [item] })`
+ * or as `{ reviewIndex: item.index }` to check it against the parent review.
+ */
+export interface UncheckedItem extends RawBody {
+  verifier: "fact" | "citation";
+  index: number;
+  statement: string;
+  citation: string | null;
+  positions: Position[];
+}
+
 /** Alias for {@link Finding}. */
 export type ReviewFinding = Finding;
 
@@ -2339,8 +2357,15 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
    */
   citation_failures: ReviewCitationFailure[];
   /**
+   * Statements and citations found past the selected budget (`maxChecks` / `maxCitations`),
+   * in document order. Send any item to `client.check({ reviewId, items: [item] })`
+   * (or `{ reviewIndex: item.index }`) to check it. `null` until the draft is read.
+   */
+  unchecked?: UncheckedItem[] | null;
+  /**
    * Claims found past `maxAssessments`, in the draft's order: found but not
    * checked. `null` until the draft is read, `[]` when there are none.
+   * @deprecated Read `unchecked`.
    */
   more_claims: string[] | null;
   /**
@@ -2349,11 +2374,13 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
    * entry's `positions` is `null` when that claim could not be placed).
    * `null` until the draft is read. A body from an API that predates the
    * field reads as `null` too.
+   * @deprecated Read `unchecked`.
    */
   more_claim_locations: ClaimLocation[] | null;
   /**
    * Citations found past the ones checked (up to 100): found but not checked.
    * `null` until the draft is read, `[]` when there are none.
+   * @deprecated Read `unchecked`.
    */
   more_citations: ReviewMoreCitation[] | null;
   /** On `failed`, why. */
@@ -2869,8 +2896,14 @@ export type CheckStatus = "queued" | "running" | "verifying" | "completed" | "fa
  */
 export type CheckItemInput =
   | string
+  | UncheckedItem
   | {
-      statement: string;
+      /** Statement text to check (optional when `reviewId` and `reviewIndex` / `review_index` are set). */
+      statement?: string;
+      /** With `reviewId`: 0-based statement or citation occurrence index in the parent review. */
+      reviewIndex?: number | null;
+      /** Snake_case alias for `reviewIndex`. */
+      review_index?: number | null;
       positions?: Position[] | null;
       context?: string | null;
       url?: string | null;
@@ -2895,6 +2928,15 @@ export type CheckItemInput =
 export interface CheckOptions extends RequestOptions {
   /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, `"visual"`, or `"logic"`). Defaults to `"fact"`. */
   verifier?: VerifierKind;
+  /**
+   * Optional `review_id` of an existing `/review` owned by the caller.
+   * When set, `/check` inherits the review's context (`language`, `exclude_sources`,
+   * `supplied_sources`, entity glossary, and statement positions) and records
+   * completed findings on the parent review.
+   */
+  reviewId?: string | null;
+  /** Snake_case alias for `reviewId`. */
+  review_id?: string | null;
   /** Statements or structured items to check (1 to 20). */
   items?: CheckItemInput[];
   /** Alias for `items`: statements or structured items to check (1 to 20). */

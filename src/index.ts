@@ -212,6 +212,8 @@ export type {
   BatchItemResult,
   CandidateClaim,
   ClaimLocation,
+  MoreClaimLocation,
+  UncheckedItem,
   Position,
   SuggestedEdit,
   SuggestedEdits,
