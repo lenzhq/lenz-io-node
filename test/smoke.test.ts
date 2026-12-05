@@ -4,8 +4,8 @@
  * Skipped unless LENZ_E2E_KEY is set; the release workflow runs this
  * file via `npm run test:smoke`.
  *
- * Exercises `/extract` (`statements[]`), `/check` (`findings[]` at quick and
- * deep depth), `cancelCheck`, webhook signing, and `/me/usage`.
+ * Exercises `/extract` (`statements[]`), `/check` (`findings[]`),
+ * `cancelCheck`, webhook signing, and `/me/usage`.
  */
 
 import { createHmac } from "node:crypto";
@@ -27,12 +27,11 @@ maybe("smoke", () => {
     });
   }
 
-  it("quickstart statement checks at deep depth", async () => {
+  it("quickstart statement checks", async () => {
     const client = makeClient();
     const res = await client.checkAndWait(
       {
         verifier: "fact",
-        depth: "deep",
         items: [{ statement: "Sharks don't get cancer" }],
       },
       { timeoutMs: 180_000 },
@@ -45,7 +44,6 @@ maybe("smoke", () => {
     const client = makeClient();
     const accepted = await client.check({
       verifier: "fact",
-      depth: "deep",
       items: [{ statement: "The Great Wall of China is visible from the Moon with the naked eye" }],
     });
     expect(accepted.check_id).toBeTruthy();
@@ -64,11 +62,10 @@ maybe("smoke", () => {
     }
   }, 60_000);
 
-  it("quick check returns typed findings", async () => {
+  it("check returns typed findings", async () => {
     const client = makeClient();
-    const out = await client.check({
+    const out = await client.checkAndWait({
       verifier: "fact",
-      depth: "quick",
       items: [{ statement: "Sharks don't get cancer" }],
     });
     expect(out.findings.length).toBeGreaterThan(0);
@@ -83,12 +80,11 @@ maybe("smoke", () => {
     const out = await client.check(
       {
         verifier: "fact",
-        depth: "quick",
         items: [{ statement: "Sharks don't get cancer" }],
       },
       { timeoutMs: 100_000 },
     );
-    expect(out.findings.length).toBeGreaterThan(0);
+    expect(out.check_id).toBeTruthy();
   }, 110_000);
 
   it("an aborted checkAndWait carries its check id; the root client cancels it", async () => {
@@ -98,7 +94,6 @@ maybe("smoke", () => {
       .checkAndWait(
         {
           verifier: "fact",
-          depth: "deep",
           items: [{ statement: "Honey found in ancient Egyptian tombs was still edible" }],
         },
         { signal: controller.signal, onProgress: () => controller.abort() },

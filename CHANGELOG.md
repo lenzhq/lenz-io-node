@@ -8,10 +8,14 @@ All notable changes to this SDK are documented here. Format follows
 
 ### Added
 
-- `check`, `checkAndWait`, `getCheck`, and `cancelCheck` on `Lenz`: run any of the five peer verifiers (`fact` at `depth: "quick"` or `depth: "deep"`, `citation`, `math`, `visual`, `logic`) on 1 to 20 items (`POST /api/v1/check`, `GET /api/v1/checks/{checkId}`, `POST /api/v1/checks/{checkId}/cancel`) and receive unified `Finding` objects (`Check`, `CheckStarted`, `CheckCompletedEvent`, `CheckFailedEvent`).
-- Unified `Finding` type (`review.findings` and `check.findings`) with the 13-key universal spine (`index`, `verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `failure`), `FindingSuggestion`, `FactFindingDetail`, `CitationFindingDetail`, `CitationCited`, `CitationSource`, and `CitationRegistry`.
+- `check`, `checkAndWait`, `getCheck`, and `cancelCheck` on `Lenz`: run any of the five peer verifiers (`fact`, `citation`, `math`, `visual`, `logic`) on 1 to 20 items (`POST /api/v1/check`, `GET /api/v1/checks/{checkId}`, `POST /api/v1/checks/{checkId}/cancel`) and receive unified `Finding` objects (`Check`, `CheckStarted`, `CheckCompletedEvent`, `CheckFailedEvent`).
+- Unified `Finding` type (`review.findings` and `check.findings`) with the 13-key universal spine (`index`, `verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `failure`), `FindingSuggestion`, `FactFindingDetail` (`sources`, `url`), `CitationFindingDetail`, `CitationCited`, `CitationSource`, and `CitationRegistry`.
 - `ExtractedStatement` (`out.statements` on `extract` and `extractFile`), with `statement` and `positions`.
-- Top-level `maxCitations` and `suggestEdits` options on `review`, `reviewAndWait`, `reviewFile`, and `reviewFileAndWait`.
+- Top-level `maxChecks` / `max_checks` (0–100, default 30), `maxCitations`, and `suggestEdits` options on `review`, `reviewAndWait`, `reviewFile`, and `reviewFileAndWait`, plus optional `EscalationPolicy.max_checks`.
+
+### Changed
+
+- Unified stage-agnostic fact-check contract: removed `depth` from `CheckOptions` (`check()` / `checkAndWait()`), narrowed `FindingStatus` to `"completed" | "failed"`, simplified `FactFindingDetail` to `sources` and `url`, and raised the `maxAssessments` ceiling documentation from `0..50` to `0..100`.
 
 ### Deprecated
 

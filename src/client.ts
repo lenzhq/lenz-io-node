@@ -2162,6 +2162,31 @@ function normalizeSuppliedSources(
   });
 }
 
+const MAX_REVIEW_CHECKS = 100;
+
+const MAX_CHECKS_ALIASES: Readonly<Record<string, string>> = {
+  maxChecks: "max_checks",
+};
+
+function resolveMaxChecks(input: Record<string, unknown>, where: string): number | undefined {
+  checkAliases(input, MAX_CHECKS_ALIASES, where, undefinedIsAbsent, "maxChecks");
+  const value = input["max_checks"] !== undefined ? input["max_checks"] : input["maxChecks"];
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > MAX_REVIEW_CHECKS
+  ) {
+    throw argumentError(
+      `${where}: maxChecks must be an integer between 0 and ${MAX_REVIEW_CHECKS}.`,
+      "invalid_argument",
+      "maxChecks",
+    );
+  }
+  return value;
+}
+
 function resolveSuppliedSources(
   input: Record<string, unknown>,
   where: string,
@@ -2680,7 +2705,6 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
     verifier: input.verifier ?? "fact",
     items,
   };
-  if (input.depth !== undefined) body.depth = input.depth;
   const suggestRewrite = input.suggestRewrite ?? input.suggest_rewrite;
   if (suggestRewrite !== undefined) body.suggest_rewrite = suggestRewrite;
   if (input.context !== undefined) body.context = input.context;
@@ -3423,6 +3447,10 @@ export class Lenz {
       body.webhook_url = input.webhookUrl;
     }
     body.visibility = input.visibility ?? "private";
+    const maxChecks = resolveMaxChecks(input as unknown as Record<string, unknown>, "review()");
+    if (maxChecks !== undefined) {
+      body.max_checks = maxChecks;
+    }
     const escalate: Record<string, unknown> = {};
     if (input.verdicts !== undefined) escalate.verdicts = input.verdicts;
     if (input.confidence !== undefined) escalate.confidence = input.confidence;
@@ -3710,8 +3738,8 @@ export class Lenz {
    * on 1 to 20 statements (`POST /api/v1/check`).
    *
    * Returns a completed `CheckResult` (`status: "completed"`, with `findings[]`)
-   * when the verifier completes synchronously (`fact` at `depth: "quick"`, `math`, `logic`),
-   * or a queued `CheckResult` (`status: "queued"`) for async runs (`fact` at `depth: "deep"`,
+   * when the verifier completes synchronously (`math`, `logic`, or cached `fact`),
+   * or a queued `CheckResult` (`status: "queued"`) for async runs (`fact`,
    * `citation`, or `wait: false`). Use {@link checkAndWait} to automatically wait for
    * async checks to finish.
    */
@@ -4156,6 +4184,13 @@ export class Lenz {
     if (options.endPage !== undefined) {
       form.append("end_page", String(options.endPage));
     }
+    const maxChecks = resolveMaxChecks(
+      options as unknown as Record<string, unknown>,
+      "reviewFile()",
+    );
+    if (maxChecks !== undefined) {
+      form.append("max_checks", String(maxChecks));
+    }
 
     const wireEsc: Record<string, unknown> = {};
     if (options.escalate) {
@@ -4267,6 +4302,8 @@ export class Lenz {
           escalate: options.escalate,
           verdicts: options.verdicts,
           confidence: options.confidence,
+          maxChecks: options.maxChecks,
+          max_checks: options.max_checks,
           maxAssessments: options.maxAssessments,
           maxVerifications: options.maxVerifications,
           maxCitations: options.maxCitations,

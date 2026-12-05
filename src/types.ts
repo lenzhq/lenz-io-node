@@ -1626,13 +1626,7 @@ export type Depth = "standard" | "low";
 export type VerifierKind = "fact" | "citation" | "math" | "visual" | "logic";
 
 /** Lifecycle status of an individual {@link Finding}. */
-export type FindingStatus =
-  | "pending"
-  | "running"
-  | "verifying"
-  | "completed"
-  | "failed"
-  | "cancelled";
+export type FindingStatus = "completed" | "failed";
 
 /** Verdict label for `fact`, `math`, `visual`, and `logic` findings. */
 export type AccuracyVerdict =
@@ -1708,6 +1702,8 @@ export interface EscalationPolicy extends RawBody {
   confidence: ConfidenceBand[];
   max_verifications: number;
   max_assessments: number;
+  /** How many of the draft's statements to fact-check (0-100, default 30). */
+  max_checks?: number | null;
   /**
    * How many of the draft's citations the review checks; `0` (or `null` from
    * an older server) when it checks none.
@@ -2240,17 +2236,10 @@ export interface Suggestion extends RawBody {
   edits: SuggestedEditItem[];
 }
 
-/** Fact-verifier (`verifier === "fact"`) provenance and score details on a {@link Finding}. */
+/** Fact-verifier (`verifier === "fact"`) provenance details on a {@link Finding}. */
 export interface FactFindingDetail extends RawBody {
-  depth: "quick" | "deep";
-  lenz_score: number | null;
-  previous_verdict: AccuracyVerdict | null;
-  verification_id: string | null;
-  url: string | null;
-  searched_pages: SearchedPage[];
   sources: TraceSource[];
-  sources_researched: number | null;
-  evidence_count: number | null;
+  url: string | null;
 }
 
 /** What the draft cited on a citation {@link Finding}. */
@@ -2453,8 +2442,16 @@ export interface ReviewInput {
   /** Quick-check confidence bands that get a deep check. Default `["low"]`; `[]` means no band rule. */
   confidence?: ConfidenceBand[];
   /**
+   * How many of the draft's statements, most check-worthy first, to fact-check
+   * (0-100, default 30). `0` checks no statement (with `maxCitations`: a review
+   * of the draft's citations only).
+   */
+  maxChecks?: number;
+  /** Snake_case alias for `maxChecks` (0-100, default 30). */
+  max_checks?: number;
+  /**
    * How many of the draft's claims, most check-worthy first, get a quick
-   * verdict (0-50). Default 30; `0` checks no claim (with `maxCitations`:
+   * verdict (0-100). Default 30; `0` checks no claim (with `maxCitations`:
    * a review of the draft's citations only).
    */
   maxAssessments?: number;
@@ -2783,7 +2780,11 @@ export interface ReviewFileOptions extends RequestOptions {
   verdicts?: VerificationVerdict[];
   /** Quick-check confidence bands that get a deep check. */
   confidence?: ConfidenceBand[];
-  /** How many of the document's claims get a quick verdict (0-50, default 30). */
+  /** How many of the document's statements to fact-check (0-100, default 30). */
+  maxChecks?: number;
+  /** Snake_case alias for `maxChecks` (0-100, default 30). */
+  max_checks?: number;
+  /** How many of the document's claims get a quick verdict (0-100, default 30). */
   maxAssessments?: number;
   /** The deep-check cap (0-20). */
   maxVerifications?: number;
@@ -2900,8 +2901,6 @@ export interface CheckOptions extends RequestOptions {
   statements?: CheckItemInput[];
   /** Convenience for checking a single statement. */
   statement?: string;
-  /** Depth for the `"fact"` verifier (`"quick"` or `"deep"`). Defaults to `"quick"`. */
-  depth?: "quick" | "deep";
   /** Whether to generate suggested rewrites (`suggestion.rewrite`) for flagged statements. */
   suggestRewrite?: boolean;
   /** Snake_case alias for `suggestRewrite`. */
@@ -2910,7 +2909,7 @@ export interface CheckOptions extends RequestOptions {
   context?: string;
   /** Output language code (ISO 639-1, or `"auto"`). */
   language?: string;
-  /** Visibility for deep fact verifications (`"private"` or `"unlisted"`). */
+  /** Visibility for fact verifications (`"private"` or `"unlisted"`). */
   visibility?: "private" | "unlisted";
   /** Caller-supplied reference documents (up to 50). */
   suppliedSources?: SuppliedSource[];
@@ -2920,7 +2919,7 @@ export interface CheckOptions extends RequestOptions {
   excludeSources?: string[];
   /** Snake_case alias for `excludeSources`. */
   exclude_sources?: string[];
-  /** Webhook URL for async checks (`depth: "deep"` or `verifier: "citation"`). */
+  /** Webhook URL for async checks. */
   webhookUrl?: string | null;
   /** Snake_case alias for `webhookUrl`. */
   webhook_url?: string | null;

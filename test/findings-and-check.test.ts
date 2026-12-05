@@ -43,12 +43,7 @@ const SAMPLE_FACT_FINDING: Finding = {
     edits: [{ start: 36, end: 46, text: "March 2024", replacement: "1 August 2024" }],
   },
   fact: {
-    depth: "deep",
-    lenz_score: 2,
-    previous_verdict: "Inaccurate",
-    verification_id: "ver_123",
     url: "https://lenz.io/c/ver_123",
-    searched_pages: [],
     sources: [
       {
         title: "Regulation (EU) 2024/1689",
@@ -56,8 +51,6 @@ const SAMPLE_FACT_FINDING: Finding = {
         source_name: "EUR-Lex",
       },
     ],
-    sources_researched: 18,
-    evidence_count: 6,
   },
   citation: null,
   failure: null,
@@ -220,7 +213,8 @@ describe("review.findings", () => {
     expect(rev.findings[0]?.suggestion?.rewrite).toBe(
       "The EU AI Act entered into force on 1 August 2024.",
     );
-    expect(rev.findings[0]?.fact?.lenz_score).toBe(2);
+    expect(rev.findings[0]?.fact?.url).toBe("https://lenz.io/c/ver_123");
+    expect(rev.findings[0]?.fact?.sources).toHaveLength(1);
     expect(rev.findings[1]?.verifier).toBe("citation");
     expect(rev.findings[1]?.verdict).toBe("Supported");
     expect(rev.findings[1]?.citation?.cited.doi).toBe("10.1000/xyz123");
@@ -260,7 +254,6 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
 
     const res = await client.check({
       verifier: "fact",
-      depth: "quick",
       suggestRewrite: true,
       context: "EU Regulation 2024/1689",
       excludeSources: ["acme.com"],
@@ -277,7 +270,6 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
     expect(sentIdemKey).toBeTruthy();
     expect(sentBody).toEqual({
       verifier: "fact",
-      depth: "quick",
       suggest_rewrite: true,
       context: "EU Regulation 2024/1689",
       exclude_sources: ["acme.com"],
@@ -389,7 +381,7 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
               language: "en",
               poll_after_seconds: 1,
               credits: { charged: 0 },
-              findings: [{ ...SAMPLE_FACT_FINDING, status: "verifying" }],
+              findings: [],
               failure: null,
             });
           }
@@ -413,7 +405,6 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
 
     const result = await client.checkAndWait({
       verifier: "fact",
-      depth: "deep",
       items: ["The EU AI Act entered into force in March 2024."],
       onUpdate: (c) => updates.push(c.status),
     });
@@ -422,7 +413,7 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
     expect(updates).toEqual(["verifying", "completed"]);
     expect(result.status).toBe("completed");
     expect(result.credits.charged).toBe(10);
-    expect(result.findings[0]?.fact?.verification_id).toBe("ver_123");
+    expect(result.findings[0]?.fact?.url).toBe("https://lenz.io/c/ver_123");
   }, 15_000);
 
   it("supports getCheck and cancelCheck and throws CheckFailedError / CheckTimeoutError", async () => {
@@ -568,7 +559,6 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
     await expect(
       client.checkAndWait({
         verifier: "fact",
-        depth: "deep",
         items: ["Statement"],
         signal: ac.signal,
         cancelOnAbort: true,
