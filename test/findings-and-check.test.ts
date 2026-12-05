@@ -263,6 +263,8 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
       verifier: "fact",
       depth: "quick",
       suggestRewrite: true,
+      context: "EU Regulation 2024/1689",
+      excludeSources: ["acme.com"],
       items: [
         "The EU AI Act entered into force in March 2024.",
         {
@@ -278,6 +280,8 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
       verifier: "fact",
       depth: "quick",
       suggest_rewrite: true,
+      context: "EU Regulation 2024/1689",
+      exclude_sources: ["acme.com"],
       items: [
         { statement: "The EU AI Act entered into force in March 2024." },
         { statement: "Second statement" },
