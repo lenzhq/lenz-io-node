@@ -50,7 +50,6 @@ for (const s of extracted.statements ?? []) {
 // 3. Check statements with a specific verifier (/check -> check.findings)
 const check = await client.checkAndWait({
   verifier: "fact",
-  depth: "quick",
   items: ["The Eiffel Tower is in Berlin."],
 });
 for (const f of check.findings) {
@@ -93,9 +92,10 @@ each a quick verdict, and sends the ones whose quick verdict is
 ```ts
 await client.review({
   text: draft,
+  maxChecks: 30, // how many statements to fact-check (0-100, default 30)
   verdicts: ["False", "Mostly False"], // quick labels that get a deep check ([] = none)
   confidence: ["low", "medium"], // quick confidence bands that do ([] = none)
-  maxAssessments: 10, // how many claims get a quick verdict (0-50, default 30)
+  maxAssessments: 10, // legacy alias for maxChecks (0-100, default 30)
   maxVerifications: 3, // the deep-check cap (0 = quick verdicts only)
 });
 ```
@@ -245,10 +245,9 @@ for (const s of extracted.statements ?? []) {
   console.log(s.statement, s.positions);
 }
 
-// Run a quick or deep fact check, citation check, math check, or logic check:
+// Run a fact check, citation check, math check, or logic check:
 const check = await client.checkAndWait({
   verifier: "fact",
-  depth: "quick",
   items: extracted.statements ?? [],
   suggestRewrite: true,
 });
@@ -258,7 +257,7 @@ for (const f of check.findings) {
 }
 ```
 
-For asynchronous checks (`verifier: "fact"` with `depth: "deep"`, or `verifier: "citation"`), `client.check(...)` returns a queued `CheckResult` (`check_id`, `status: "queued"`) that you can poll with `client.getCheck(checkId)`, wait on with `client.checkAndWait(...)`, or cancel with `client.cancelCheck(checkId)`. Webhooks (`check.completed`, `check.failed`, `check.cancelled`) parse into `CheckCompleted`, `CheckFailed`, and `CheckCancelled`.
+For asynchronous checks (`verifier: "fact"` or `verifier: "citation"`), `client.check(...)` returns a queued `CheckResult` (`check_id`, `status: "queued"`) that you can poll with `client.getCheck(checkId)`, wait on with `client.checkAndWait(...)`, or cancel with `client.cancelCheck(checkId)`. Webhooks (`check.completed`, `check.failed`, `check.cancelled`) parse into `CheckCompleted`, `CheckFailed`, and `CheckCancelled`.
 
 ## Check a draft's citations
 

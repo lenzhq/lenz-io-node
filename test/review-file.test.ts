@@ -214,27 +214,105 @@ describe("reviewFile()", () => {
     ]);
   });
 
-  it("sends top-level multipart max_checks via maxChecks or max_checks", async () => {
+  it("sends top-level multipart max_checks via maxChecks or max_checks and validates range/conflicts", async () => {
     const { fetch, calls } = makeFetch([
       { status: 202, body: { review_id: "r1", status: "queued" } },
       { status: 202, body: { review_id: "r2", status: "queued" } },
+      { status: 202, body: { review_id: "r3", status: "queued" } },
+      { status: 202, body: { review_id: "r4", status: "queued" } },
+      {
+        status: 200,
+        body: {
+          review_id: "r4",
+          view: "full",
+          status: "completed",
+          outcome: "clean",
+          created_at: "2026-10-11T00:00:00Z",
+          completed_at: "2026-10-11T00:00:10Z",
+          language: "en",
+          policy: {
+            verdicts: [],
+            confidence: [],
+            max_verifications: 5,
+            max_assessments: 30,
+            max_checks: 45,
+            max_citations: 0,
+            suggest_edits: false,
+          },
+          summary: {
+            claims_selected: 0,
+            claims_found: 0,
+            claim_limit: 45,
+            claim_limit_exceeded: false,
+            claim_limit_reached: false,
+            input_truncated: false,
+            assessments: { completed: 0, failed: 0 },
+            verifications: { planned: 0, completed: 0, failed: 0 },
+            issues: 0,
+            citations_found: 0,
+            citations_selected: 0,
+            citation_limit: 0,
+            citation_limit_exceeded: false,
+            citation_limit_reached: false,
+            citation_checks: { checked: 0, unchecked: 0, failed: 0 },
+            citation_issues: 0,
+            citations_skipped: null,
+          },
+          credits: { charged: 0 },
+          poll_after_seconds: null,
+          findings: [],
+          issues: [],
+          failures: [],
+          claims: [],
+          citations: [],
+          citation_issues: [],
+          citation_failures: [],
+          more_claims: [],
+          more_claim_locations: [],
+          more_citations: [],
+          failure: null,
+        },
+      },
     ]);
     const client = new Lenz({ apiKey: "lenz_t", fetch });
     await client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "a.docx", maxChecks: 80 });
     await client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "b.docx", max_checks: 0 });
+    await client.reviewFile(new Uint8Array([1, 2, 3]), {
+      filename: "c.docx",
+      maxChecks: 100,
+      max_checks: 100,
+    });
+    await client.reviewFileAndWait(new Uint8Array([1, 2, 3]), {
+      filename: "d.docx",
+      maxChecks: 45,
+    });
 
-    const body1 = calls[0]!.init.body as FormData;
-    const body2 = calls[1]!.init.body as FormData;
-    expect(body1.get("max_checks")).toBe("80");
-    expect(body2.get("max_checks")).toBe("0");
+    expect((calls[0]!.init.body as FormData).get("max_checks")).toBe("80");
+    expect((calls[1]!.init.body as FormData).get("max_checks")).toBe("0");
+    expect((calls[2]!.init.body as FormData).get("max_checks")).toBe("100");
+    expect((calls[3]!.init.body as FormData).get("max_checks")).toBe("45");
 
     await expect(
       client.reviewFile(new Uint8Array([1, 2, 3]), {
-        filename: "c.docx",
+        filename: "e.docx",
         maxChecks: 10,
         max_checks: 20,
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "conflicting_input",
+      param: "maxChecks",
+    });
+
+    for (const bad of [-1, 101, 2.5, Number.NaN, null as unknown as number]) {
+      await expect(
+        client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "f.docx", maxChecks: bad }),
+      ).rejects.toMatchObject({
+        name: "LenzValidationError",
+        code: "invalid_argument",
+        param: "maxChecks",
+      });
+    }
   });
 
   it("handles 409 conflict receipts cleanly", async () => {

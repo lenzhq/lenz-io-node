@@ -2162,6 +2162,8 @@ function normalizeSuppliedSources(
   });
 }
 
+const MAX_REVIEW_CHECKS = 100;
+
 const MAX_CHECKS_ALIASES: Readonly<Record<string, string>> = {
   maxChecks: "max_checks",
 };
@@ -2169,8 +2171,20 @@ const MAX_CHECKS_ALIASES: Readonly<Record<string, string>> = {
 function resolveMaxChecks(input: Record<string, unknown>, where: string): number | undefined {
   checkAliases(input, MAX_CHECKS_ALIASES, where, undefinedIsAbsent, "maxChecks");
   const value = input["max_checks"] !== undefined ? input["max_checks"] : input["maxChecks"];
-  if (value === undefined || value === null) return undefined;
-  return value as number;
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > MAX_REVIEW_CHECKS
+  ) {
+    throw argumentError(
+      `${where}: maxChecks must be an integer between 0 and ${MAX_REVIEW_CHECKS}.`,
+      "invalid_argument",
+      "maxChecks",
+    );
+  }
+  return value;
 }
 
 function resolveSuppliedSources(

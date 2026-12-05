@@ -129,20 +129,40 @@ describe("review()", () => {
     });
   });
 
-  it("sends top-level max_checks via maxChecks or max_checks (0-100)", async () => {
+  it("sends top-level max_checks via maxChecks or max_checks (0-100) and validates range/conflicts", async () => {
     const { fetch, calls } = makeFetch([
       { status: 202, body: ACCEPTED },
       { status: 202, body: ACCEPTED },
       { status: 202, body: ACCEPTED },
+      { status: 202, body: ACCEPTED },
+      { status: 200, body: COMPLETED },
     ]);
     const client = new Lenz({ apiKey: "lenz_t", fetch });
     await client.review({ text: DRAFT, maxChecks: 75 });
     await client.review({ text: DRAFT, max_checks: 0 });
     await client.review({ text: DRAFT, maxChecks: 100, max_checks: 100 });
+    await client.reviewAndWait({ text: DRAFT, maxChecks: 42 });
+
     expect(sentBody(calls[0]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 75 });
     expect(sentBody(calls[1]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 0 });
     expect(sentBody(calls[2]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 100 });
-    await expect(client.review({ text: DRAFT, maxChecks: 10, max_checks: 20 })).rejects.toThrow();
+    expect(sentBody(calls[3]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 42 });
+
+    await expect(
+      client.review({ text: DRAFT, maxChecks: 10, max_checks: 20 }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "conflicting_input",
+      param: "maxChecks",
+    });
+
+    for (const bad of [-1, 101, 1.5, Number.NaN, null as unknown as number]) {
+      await expect(client.review({ text: DRAFT, maxChecks: bad })).rejects.toMatchObject({
+        name: "LenzValidationError",
+        code: "invalid_argument",
+        param: "maxChecks",
+      });
+    }
   });
 
   it("sends an empty selector list, which means 'no rule', not 'default'", async () => {
