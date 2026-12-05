@@ -482,6 +482,9 @@ export interface ClaimLocation extends RawBody {
   index?: number | null;
 }
 
+/** Alias for {@link ClaimLocation} used by `ReviewEnvelope.more_claim_locations`. */
+export type MoreClaimLocation = ClaimLocation;
+
 /**
  * One claim `extract` found, with where the text makes it (`positions`,
  * `null` unless the call set `locate: true` and the claim was placed).

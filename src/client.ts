@@ -2130,8 +2130,7 @@ const CITATION_PAIR_ALIASES: Readonly<Record<string, string>> = {
   publishedDate: "published_date",
 };
 
-const CHECK_ITEM_ALIASES: Readonly<Record<string, string>> = {
-  ...CITATION_PAIR_ALIASES,
+const CHECK_REVIEW_INDEX_ALIASES: Readonly<Record<string, string>> = {
   reviewIndex: "review_index",
 };
 
@@ -2142,6 +2141,10 @@ const CHECK_REVIEW_ID_ALIASES: Readonly<Record<string, string>> = {
 const CHECK_CITATION_INDEXES_ALIASES: Readonly<Record<string, string>> = {
   citationIndexes: "citation_indexes",
 };
+
+const nullOrUndefinedIsAbsent: IsAbsent = (_snake, value) => value === undefined || value === null;
+
+const STATEMENT_VERIFIERS: ReadonlySet<string> = new Set(["fact", "math", "logic"]);
 
 const SUPPLIED_SOURCE_ALIASES: Readonly<Record<string, string>> = {
   publishedDate: "published_date",
@@ -2651,9 +2654,14 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
   const inputRecord = input as unknown as Record<string, unknown>;
   const verifier = input.verifier ?? "fact";
 
-  checkAliases(inputRecord, CHECK_REVIEW_ID_ALIASES, "check()", undefinedIsAbsent, "reviewId");
-  const rawReviewId =
-    inputRecord["review_id"] !== undefined ? inputRecord["review_id"] : inputRecord["reviewId"];
+  checkAliases(
+    inputRecord,
+    CHECK_REVIEW_ID_ALIASES,
+    "check()",
+    nullOrUndefinedIsAbsent,
+    "reviewId",
+  );
+  const rawReviewId = inputRecord["review_id"] ?? inputRecord["reviewId"];
   let reviewId: string | undefined;
   if (rawReviewId !== undefined && rawReviewId !== null) {
     if (typeof rawReviewId !== "string") {
@@ -2678,13 +2686,10 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
     inputRecord,
     CHECK_CITATION_INDEXES_ALIASES,
     "check()",
-    undefinedIsAbsent,
+    nullOrUndefinedIsAbsent,
     "citationIndexes",
   );
-  const rawCitationIndexes =
-    inputRecord["citation_indexes"] !== undefined
-      ? inputRecord["citation_indexes"]
-      : inputRecord["citationIndexes"];
+  const rawCitationIndexes = inputRecord["citation_indexes"] ?? inputRecord["citationIndexes"];
 
   const hasItems = input.items !== undefined;
   const hasStatements = input.statements !== undefined;
@@ -2702,27 +2707,6 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
   if (reviewId !== undefined) body.review_id = reviewId;
 
   if (rawCitationIndexes !== undefined && rawCitationIndexes !== null) {
-    if (verifier !== "citation") {
-      throw argumentError(
-        'check(): citationIndexes requires verifier: "citation".',
-        "conflicting_input",
-        "citationIndexes",
-      );
-    }
-    if (reviewId === undefined) {
-      throw argumentError(
-        "check(): citationIndexes requires reviewId.",
-        "conflicting_input",
-        "citationIndexes",
-      );
-    }
-    if (count > 0) {
-      throw argumentError(
-        "check(): citationIndexes cannot be combined with items, statements, or statement.",
-        "conflicting_input",
-        "citationIndexes",
-      );
-    }
     if (!Array.isArray(rawCitationIndexes) || rawCitationIndexes.length === 0) {
       throw blankInput(
         "citationIndexes must contain 1 to 20 non-negative integers.",
@@ -2747,6 +2731,27 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
           `citationIndexes[${i}]`,
         );
       }
+    }
+    if (verifier !== "citation") {
+      throw argumentError(
+        'check(): citationIndexes requires verifier: "citation".',
+        "conflicting_input",
+        "citationIndexes",
+      );
+    }
+    if (reviewId === undefined) {
+      throw argumentError(
+        "check(): citationIndexes requires reviewId.",
+        "conflicting_input",
+        "citationIndexes",
+      );
+    }
+    if (count > 0) {
+      throw argumentError(
+        "check(): citationIndexes cannot be combined with items, statements, or statement.",
+        "conflicting_input",
+        "citationIndexes",
+      );
     }
     body.citation_indexes = rawCitationIndexes;
   } else {
@@ -2795,14 +2800,22 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
       }
       checkAliases(
         fields,
-        CHECK_ITEM_ALIASES,
+        CITATION_PAIR_ALIASES,
         `check() items[${i}]`,
         undefinedIsAbsent,
         `items[${i}]`,
       );
-      const wire = { ...toWireNames(fields, CHECK_ITEM_ALIASES) };
-      delete wire["positions"];
-      const reviewIdx = wire["review_index"];
+      checkAliases(
+        fields,
+        CHECK_REVIEW_INDEX_ALIASES,
+        `check() items[${i}]`,
+        nullOrUndefinedIsAbsent,
+        `items[${i}].reviewIndex`,
+      );
+      const wire = { ...toWireNames(fields, CITATION_PAIR_ALIASES) };
+      delete wire["reviewIndex"];
+      delete wire["review_index"];
+      const reviewIdx = fields["review_index"] ?? fields["reviewIndex"];
       if (reviewIdx !== undefined && reviewIdx !== null) {
         if (typeof reviewIdx !== "number" || !Number.isInteger(reviewIdx) || reviewIdx < 0) {
           throw argumentError(
@@ -2811,14 +2824,55 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
             `items[${i}].reviewIndex`,
           );
         }
+        if (reviewId === undefined) {
+          throw argumentError(
+            `check(): items[${i}].reviewIndex requires reviewId.`,
+            "conflicting_input",
+            `items[${i}].reviewIndex`,
+          );
+        }
+        if (!STATEMENT_VERIFIERS.has(verifier)) {
+          throw argumentError(
+            `check(): items[${i}].reviewIndex is only supported for "fact", "math", and "logic" verifiers.`,
+            "conflicting_input",
+            `items[${i}].reviewIndex`,
+          );
+        }
+        wire["review_index"] = reviewIdx;
       }
+      if (reviewId !== undefined) {
+        if (fields["context"] !== undefined && fields["context"] !== null) {
+          throw argumentError(
+            "When reviewId is set, context, excludeSources, suppliedSources, and positions are inherited from the review.",
+            "conflicting_input",
+            `items[${i}].context`,
+          );
+        }
+        if (fields["positions"] !== undefined && fields["positions"] !== null) {
+          throw argumentError(
+            "When reviewId is set, context, excludeSources, suppliedSources, and positions are inherited from the review.",
+            "conflicting_input",
+            `items[${i}].positions`,
+          );
+        }
+      }
+      delete wire["positions"];
       return wire;
     });
     body.items = items;
   }
   const suggestRewrite = input.suggestRewrite ?? input.suggest_rewrite;
   if (suggestRewrite !== undefined) body.suggest_rewrite = suggestRewrite;
-  if (input.context !== undefined) body.context = input.context;
+  if (input.context !== undefined) {
+    if (reviewId !== undefined) {
+      throw argumentError(
+        "When reviewId is set, context, excludeSources, suppliedSources, and positions are inherited from the review.",
+        "conflicting_input",
+        "context",
+      );
+    }
+    body.context = input.context;
+  }
   if (input.language) body.language = input.language;
   if (input.visibility) body.visibility = input.visibility;
   const webhookUrl = input.webhookUrl !== undefined ? input.webhookUrl : input.webhook_url;
@@ -2829,10 +2883,24 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
     "check()",
   );
   if (suppliedSources !== undefined) {
+    if (reviewId !== undefined) {
+      throw argumentError(
+        "When reviewId is set, context, excludeSources, suppliedSources, and positions are inherited from the review.",
+        "conflicting_input",
+        "suppliedSources",
+      );
+    }
     body.supplied_sources = suppliedSources;
   }
   const excludeSources = input.excludeSources ?? input.exclude_sources;
   if (excludeSources !== undefined) {
+    if (reviewId !== undefined) {
+      throw argumentError(
+        "When reviewId is set, context, excludeSources, suppliedSources, and positions are inherited from the review.",
+        "conflicting_input",
+        "excludeSources",
+      );
+    }
     body.exclude_sources = excludeSources;
   }
   return body;
