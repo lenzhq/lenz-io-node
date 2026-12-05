@@ -266,6 +266,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
     "confidence",
     "max_verifications",
     "max_assessments",
+    "max_checks",
     "depth",
     "max_citations",
     "suggest_edits",
@@ -483,17 +484,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
   ]),
   Suggestion: new Set(["rewrite", "edits"]),
   SuggestedEditItem: new Set(["start", "end", "text", "replacement"]),
-  FactFindingDetail: new Set([
-    "depth",
-    "lenz_score",
-    "previous_verdict",
-    "verification_id",
-    "url",
-    "searched_pages",
-    "sources",
-    "sources_researched",
-    "evidence_count",
-  ]),
+  FactFindingDetail: new Set(["url", "sources"]),
   TraceSource: new Set(["title", "url", "source_name"]),
   CitationFindingDetail: new Set([
     "cited",
@@ -611,7 +602,6 @@ const NESTED: Record<string, Record<string, string | null>> = {
   },
   Suggestion: { edits: "SuggestedEditItem" },
   FactFindingDetail: {
-    searched_pages: "SearchedPage",
     sources: "TraceSource",
   },
   CitationFindingDetail: {

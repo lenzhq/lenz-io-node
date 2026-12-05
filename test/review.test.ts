@@ -129,6 +129,22 @@ describe("review()", () => {
     });
   });
 
+  it("sends top-level max_checks via maxChecks or max_checks (0-100)", async () => {
+    const { fetch, calls } = makeFetch([
+      { status: 202, body: ACCEPTED },
+      { status: 202, body: ACCEPTED },
+      { status: 202, body: ACCEPTED },
+    ]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    await client.review({ text: DRAFT, maxChecks: 75 });
+    await client.review({ text: DRAFT, max_checks: 0 });
+    await client.review({ text: DRAFT, maxChecks: 100, max_checks: 100 });
+    expect(sentBody(calls[0]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 75 });
+    expect(sentBody(calls[1]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 0 });
+    expect(sentBody(calls[2]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 100 });
+    await expect(client.review({ text: DRAFT, maxChecks: 10, max_checks: 20 })).rejects.toThrow();
+  });
+
   it("sends an empty selector list, which means 'no rule', not 'default'", async () => {
     const { fetch, calls } = makeFetch([{ status: 202, body: ACCEPTED }]);
     const client = new Lenz({ apiKey: "lenz_t", fetch });

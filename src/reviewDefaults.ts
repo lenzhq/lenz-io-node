@@ -49,18 +49,8 @@ function normalizeFindingsDefaults(findings: unknown[]): unknown[] {
     }
     if (isObject(row["fact"])) {
       const fact = { ...row["fact"] };
-      fact["searched_pages"] ??= [];
       fact["sources"] ??= [];
-      for (const k of [
-        "lenz_score",
-        "previous_verdict",
-        "verification_id",
-        "url",
-        "sources_researched",
-        "evidence_count",
-      ]) {
-        if (fact[k] === undefined) fact[k] = null;
-      }
+      if (fact["url"] === undefined) fact["url"] = null;
       row = { ...row, fact };
     }
     if (isObject(row["citation"])) {

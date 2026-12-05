@@ -214,6 +214,29 @@ describe("reviewFile()", () => {
     ]);
   });
 
+  it("sends top-level multipart max_checks via maxChecks or max_checks", async () => {
+    const { fetch, calls } = makeFetch([
+      { status: 202, body: { review_id: "r1", status: "queued" } },
+      { status: 202, body: { review_id: "r2", status: "queued" } },
+    ]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    await client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "a.docx", maxChecks: 80 });
+    await client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "b.docx", max_checks: 0 });
+
+    const body1 = calls[0]!.init.body as FormData;
+    const body2 = calls[1]!.init.body as FormData;
+    expect(body1.get("max_checks")).toBe("80");
+    expect(body2.get("max_checks")).toBe("0");
+
+    await expect(
+      client.reviewFile(new Uint8Array([1, 2, 3]), {
+        filename: "c.docx",
+        maxChecks: 10,
+        max_checks: 20,
+      }),
+    ).rejects.toThrow();
+  });
+
   it("handles 409 conflict receipts cleanly", async () => {
     const { fetch } = makeFetch([
       {
