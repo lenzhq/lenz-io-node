@@ -727,6 +727,32 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
       review_id: "rev_parent1",
       items: [{ reviewIndex: 2 }, { review_index: 5 }],
     });
+    await client.check({
+      verifier: "fact",
+      reviewId: "rev_parent1",
+      items: [
+        {
+          verifier: "fact",
+          index: 32,
+          statement: "Unchecked fact statement",
+          citation: null,
+          positions: [{ start: 100, end: 124, text: "Unchecked fact statement" }],
+        },
+      ],
+    });
+    await client.check({
+      verifier: "citation",
+      reviewId: "rev_parent1",
+      items: [
+        {
+          verifier: "citation",
+          index: 4,
+          statement: "Cited claim",
+          citation: "https://example.org/paper",
+          positions: [{ start: 200, end: 211, text: "Cited claim" }],
+        },
+      ],
+    });
 
     expect(sentBodies[0]).toEqual({
       verifier: "fact",
@@ -747,6 +773,16 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
       verifier: "citation",
       review_id: "rev_parent1",
       items: [{ review_index: 2 }, { review_index: 5 }],
+    });
+    expect(sentBodies[4]).toEqual({
+      verifier: "fact",
+      review_id: "rev_parent1",
+      items: [{ review_index: 32, statement: "Unchecked fact statement" }],
+    });
+    expect(sentBodies[5]).toEqual({
+      verifier: "citation",
+      review_id: "rev_parent1",
+      items: [{ review_index: 4, statement: "Cited claim", citation: "https://example.org/paper" }],
     });
   });
 });

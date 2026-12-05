@@ -188,6 +188,7 @@ export type {
   CandidateClaim,
   ClaimLocation,
   MoreClaimLocation,
+  UncheckedItem,
   Position,
   SuggestedEdit,
   SuggestedEdits,

@@ -2299,6 +2299,19 @@ export interface Finding extends RawBody {
   failure: Failure | null;
 }
 
+/**
+ * One unchecked statement or citation found past the review's budget
+ * (`ReviewEnvelope.unchecked`). Pass directly inside `client.check({ reviewId, items: [item] })`
+ * or as `{ reviewIndex: item.index }` to check it against the parent review.
+ */
+export interface UncheckedItem extends RawBody {
+  verifier: "fact" | "citation";
+  index: number;
+  statement: string;
+  citation: string | null;
+  positions: Position[];
+}
+
 /** Alias for {@link Finding}. */
 export type ReviewFinding = Finding;
 
@@ -2344,8 +2357,15 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
    */
   citation_failures: ReviewCitationFailure[];
   /**
+   * Statements and citations found past the selected budget (`maxChecks` / `maxCitations`),
+   * in document order. Send any item to `client.check({ reviewId, items: [item] })`
+   * (or `{ reviewIndex: item.index }`) to check it. `null` until the draft is read.
+   */
+  unchecked?: UncheckedItem[] | null;
+  /**
    * Claims found past `maxAssessments`, in the draft's order: found but not
    * checked. `null` until the draft is read, `[]` when there are none.
+   * @deprecated Read `unchecked`.
    */
   more_claims: string[] | null;
   /**
@@ -2354,11 +2374,13 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
    * entry's `positions` is `null` when that claim could not be placed).
    * `null` until the draft is read. A body from an API that predates the
    * field reads as `null` too.
+   * @deprecated Read `unchecked`.
    */
   more_claim_locations: ClaimLocation[] | null;
   /**
    * Citations found past the ones checked (up to 100): found but not checked.
    * `null` until the draft is read, `[]` when there are none.
+   * @deprecated Read `unchecked`.
    */
   more_citations: ReviewMoreCitation[] | null;
   /** On `failed`, why. */
@@ -2874,6 +2896,7 @@ export type CheckStatus = "queued" | "running" | "verifying" | "completed" | "fa
  */
 export type CheckItemInput =
   | string
+  | UncheckedItem
   | {
       /** Statement text to check (optional when `reviewId` and `reviewIndex` / `review_index` are set). */
       statement?: string;

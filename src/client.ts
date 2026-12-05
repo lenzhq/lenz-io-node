@@ -2724,6 +2724,36 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
       );
     }
     const fields = item as Record<string, unknown>;
+    const isUncheckedItem =
+      (fields["verifier"] === "fact" || fields["verifier"] === "citation") &&
+      typeof fields["index"] === "number" &&
+      fields["review_index"] === undefined &&
+      fields["reviewIndex"] === undefined;
+    if (isUncheckedItem) {
+      const reviewIdx = fields["index"] as number;
+      if (!Number.isInteger(reviewIdx) || reviewIdx < 0) {
+        throw argumentError(
+          `check(): items[${i}].reviewIndex must be a non-negative integer.`,
+          "invalid_argument",
+          `items[${i}].reviewIndex`,
+        );
+      }
+      if (reviewId === undefined) {
+        throw argumentError(
+          `check(): items[${i}].reviewIndex requires reviewId.`,
+          "conflicting_input",
+          `items[${i}].reviewIndex`,
+        );
+      }
+      const wire: Record<string, unknown> = { review_index: reviewIdx };
+      if (typeof fields["statement"] === "string" && fields["statement"].length > 0) {
+        wire["statement"] = fields["statement"];
+      }
+      if (typeof fields["citation"] === "string" && fields["citation"].length > 0) {
+        wire["citation"] = fields["citation"];
+      }
+      return wire;
+    }
     checkAliases(
       fields,
       CITATION_PAIR_ALIASES,

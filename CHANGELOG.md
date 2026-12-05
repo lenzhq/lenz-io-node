@@ -12,7 +12,7 @@ All notable changes to this SDK are documented here. Format follows
 - Unified `Finding` type (`review.findings` and `check.findings`) with the 13-key universal spine (`index`, `verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `failure`), `FindingSuggestion`, `FactFindingDetail` (`sources`, `url`), `CitationFindingDetail`, `CitationCited`, `CitationSource`, and `CitationRegistry`.
 - `ExtractedStatement` (`out.statements` on `extract` and `extractFile`), with `statement` and `positions`.
 - Top-level `maxChecks` / `max_checks` (0–100, default 30), `maxCitations`, and `suggestEdits` options on `review`, `reviewAndWait`, `reviewFile`, and `reviewFileAndWait`, plus optional `EscalationPolicy.max_checks`.
-- Parent-review linking on `check` and `checkAndWait`: optional `reviewId` / `review_id` and `items[].reviewIndex` / `review_index` (with optional `statement` when `reviewIndex` is set, uniformly across `fact`, `citation`, `math`, and `logic`), plus optional `ClaimLocation.index` (`MoreClaimLocation`) on `more_claim_locations`.
+- Parent-review linking on `check` and `checkAndWait`: optional `reviewId` / `review_id` and `items[].reviewIndex` / `review_index` (with optional `statement` when `reviewIndex` is set, uniformly across `fact`, `citation`, `math`, and `logic`, and accepting `UncheckedItem` directly in `items[]`), unified `ReviewEnvelope.unchecked` (`UncheckedItem[] | null`), plus optional `ClaimLocation.index` (`MoreClaimLocation`) on `more_claim_locations`.
 
 ### Changed
 
