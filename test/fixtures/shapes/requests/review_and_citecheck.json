@@ -27,7 +27,6 @@
       "confidence": ["low"],
       "max_assessments": 3,
       "max_verifications": 1,
-      "depth": "low",
       "max_citations": 2,
       "suggest_edits": true
     }

@@ -275,7 +275,6 @@ const FORMS: Form[] = [
         confidence: ["low"],
         maxAssessments: 5,
         maxVerifications: 2,
-        depth: "low",
         maxCitations: 3,
         suggestEdits: true,
         idempotencyKey: "frozen-r",

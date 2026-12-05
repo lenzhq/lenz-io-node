@@ -165,7 +165,6 @@ describe("review.findings", () => {
         confidence: ["low"],
         max_verifications: 5,
         max_assessments: 30,
-        depth: "standard",
         max_citations: 10,
         suggest_edits: true,
       },

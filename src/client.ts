@@ -3396,7 +3396,7 @@ export class Lenz {
    * The flat options are sent as the request's `escalate` policy, and only
    * the ones you set: an omitted option takes the server's default. It
    * spends what the calls it makes spend: 1 credit per claim assessed, and
-   * 10 (5 at `depth: "low"`) per deep check.
+   * 10 per deep check.
    *
    * A resend with the same `idempotencyKey` within 24 hours returns the same
    * review; a new key is a new review.
@@ -3428,7 +3428,6 @@ export class Lenz {
     if (input.confidence !== undefined) escalate.confidence = input.confidence;
     if (input.maxAssessments !== undefined) escalate.max_assessments = input.maxAssessments;
     if (input.maxVerifications !== undefined) escalate.max_verifications = input.maxVerifications;
-    if (input.depth !== undefined) escalate.depth = input.depth;
     // 0 means no citation check, the server default: sent as nothing, so the
     // body (and what its idempotency key covers) is what it is without it.
     if (input.maxCitations) escalate.max_citations = input.maxCitations;
@@ -4166,7 +4165,6 @@ export class Lenz {
       if (esc.confidence !== undefined) wireEsc.confidence = esc.confidence;
       if (esc.maxAssessments !== undefined) wireEsc.max_assessments = esc.maxAssessments;
       if (esc.maxVerifications !== undefined) wireEsc.max_verifications = esc.maxVerifications;
-      if (esc.depth !== undefined) wireEsc.depth = esc.depth;
       if (esc.maxCitations !== undefined) wireEsc.max_citations = esc.maxCitations;
       if (esc.suggestEdits !== undefined) wireEsc.suggest_edits = esc.suggestEdits;
     }
@@ -4176,7 +4174,6 @@ export class Lenz {
     if (options.maxAssessments !== undefined) wireEsc.max_assessments = options.maxAssessments;
     if (options.maxVerifications !== undefined)
       wireEsc.max_verifications = options.maxVerifications;
-    if (options.depth !== undefined) wireEsc.depth = options.depth;
     if (options.maxCitations !== undefined) {
       wireEsc.max_citations = options.maxCitations;
     }
@@ -4272,7 +4269,6 @@ export class Lenz {
           confidence: options.confidence,
           maxAssessments: options.maxAssessments,
           maxVerifications: options.maxVerifications,
-          depth: options.depth,
           maxCitations: options.maxCitations,
           suggestEdits: options.suggestEdits,
           startPage: options.startPage,

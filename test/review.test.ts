@@ -113,7 +113,6 @@ describe("review()", () => {
       confidence: ["low", "medium"],
       maxAssessments: 5,
       maxVerifications: 0,
-      depth: "low",
       language: "de",
       visibility: "unlisted",
     });
@@ -126,7 +125,6 @@ describe("review()", () => {
         confidence: ["low", "medium"],
         max_assessments: 5,
         max_verifications: 0,
-        depth: "low",
       },
     });
   });
