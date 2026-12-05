@@ -2909,7 +2909,7 @@ export interface CheckOptions extends RequestOptions {
   suggestRewrite?: boolean;
   /** Snake_case alias for `suggestRewrite`. */
   suggest_rewrite?: boolean;
-  /** Shared context or document passage for the statements (e.g. for `"math"` or `"logic"`). */
+  /** Shared context for the statements: brief entity/scope disambiguation (up to 1,000 chars, not evidence) for `"fact"`, or surrounding passage/table context (up to 10,000 chars) for `"math"` and `"logic"`. */
   context?: string;
   /** Output language code (ISO 639-1, or `"auto"`). */
   language?: string;
@@ -2919,6 +2919,10 @@ export interface CheckOptions extends RequestOptions {
   suppliedSources?: SuppliedSource[];
   /** Snake_case alias for `suppliedSources`. */
   supplied_sources?: SuppliedSource[];
+  /** URLs, DOIs, or bare domains (up to 20) to exclude from search evidence when `verifier` is `"fact"`. */
+  excludeSources?: string[];
+  /** Snake_case alias for `excludeSources`. */
+  exclude_sources?: string[];
   /** Webhook URL for async checks (`depth: "deep"` or `verifier: "citation"`). */
   webhookUrl?: string | null;
   /** Snake_case alias for `webhookUrl`. */

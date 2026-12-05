@@ -2696,6 +2696,10 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
   if (suppliedSources !== undefined) {
     body.supplied_sources = suppliedSources;
   }
+  const excludeSources = input.excludeSources ?? input.exclude_sources;
+  if (excludeSources !== undefined) {
+    body.exclude_sources = excludeSources;
+  }
   return body;
 }
 
