@@ -67,7 +67,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
     "locations",
   ]),
   ExtractedStatement: new Set(["statement", "positions"]),
-  ClaimLocation: new Set(["claim", "positions"]),
+  ClaimLocation: new Set(["claim", "positions", "index"]),
   Position: new Set(["start", "end", "text"]),
   SearchedPage: new Set(["title", "url"]),
   AssessResponse: new Set([

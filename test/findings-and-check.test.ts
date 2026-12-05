@@ -578,6 +578,162 @@ describe("client.check, checkAndWait, getCheck, and cancelCheck", () => {
       LenzValidationError,
     );
     await expect(client.check({ items: ["   "] })).rejects.toThrow(LenzValidationError);
+    await expect(
+      client.check({ reviewId: "rev_1", review_id: "rev_2", items: ["a"] }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "conflicting_input",
+      param: "reviewId",
+    });
+    await expect(client.check({ reviewId: "   ", items: ["a"] })).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "invalid_argument",
+      param: "reviewId",
+    });
+    await expect(
+      client.check({
+        reviewId: "rev_1",
+        items: [{ statement: "a", reviewIndex: -1 }],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "invalid_argument",
+      param: "items[0].reviewIndex",
+    });
+    await expect(
+      client.check({
+        reviewId: "rev_1",
+        items: [{ statement: "a", reviewIndex: 1, review_index: 2 }],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "conflicting_input",
+    });
+    await expect(
+      client.check({
+        verifier: "fact",
+        reviewId: "rev_1",
+        citationIndexes: [0],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "conflicting_input",
+      param: "citationIndexes",
+    });
+    await expect(
+      client.check({
+        verifier: "citation",
+        citationIndexes: [0],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "conflicting_input",
+      param: "citationIndexes",
+    });
+    await expect(
+      client.check({
+        verifier: "citation",
+        reviewId: "rev_1",
+        citationIndexes: [0],
+        items: ["a"],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "conflicting_input",
+      param: "citationIndexes",
+    });
+    await expect(
+      client.check({
+        verifier: "citation",
+        reviewId: "rev_1",
+        citationIndexes: [],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "empty_list",
+      param: "citationIndexes",
+    });
+    await expect(
+      client.check({
+        verifier: "citation",
+        reviewId: "rev_1",
+        citationIndexes: [-1],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "invalid_argument",
+      param: "citationIndexes[0]",
+    });
+    await expect(
+      client.check({
+        verifier: "citation",
+        reviewId: "rev_1",
+        citationIndexes: [0],
+        citation_indexes: [1],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "conflicting_input",
+      param: "citationIndexes",
+    });
+  });
+
+  it("serializes reviewId, items[].reviewIndex, and citationIndexes on POST /check", async () => {
+    const sentBodies: Record<string, unknown>[] = [];
+    const client = new Lenz({
+      apiKey: "lenz_test",
+      fetch: async (_url, init) => {
+        sentBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return jsonResponse(
+          {
+            check_id: "chk_parent1",
+            verifier: "fact",
+            status: "completed",
+            outcome: "clean",
+            created_at: "2026-10-11T10:00:00Z",
+            completed_at: "2026-10-11T10:00:05Z",
+            language: "en",
+            poll_after_seconds: null,
+            credits: { charged: 1 },
+            findings: [],
+            failure: null,
+          },
+          200,
+        );
+      },
+    });
+
+    await client.check({
+      verifier: "fact",
+      reviewId: "  rev_parent1  ",
+      items: [{ statement: "Claim from more_claims", reviewIndex: 31 }],
+    });
+    await client.check({
+      verifier: "citation",
+      review_id: "rev_parent1",
+      citationIndexes: [2, 5],
+    });
+    await client.check({
+      verifier: "citation",
+      reviewId: "rev_parent1",
+      citation_indexes: [7],
+    });
+
+    expect(sentBodies[0]).toEqual({
+      verifier: "fact",
+      review_id: "rev_parent1",
+      items: [{ statement: "Claim from more_claims", review_index: 31 }],
+    });
+    expect(sentBodies[1]).toEqual({
+      verifier: "citation",
+      review_id: "rev_parent1",
+      citation_indexes: [2, 5],
+    });
+    expect(sentBodies[2]).toEqual({
+      verifier: "citation",
+      review_id: "rev_parent1",
+      citation_indexes: [7],
+    });
   });
 });
 

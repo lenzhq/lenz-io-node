@@ -478,6 +478,8 @@ export interface Position extends RawBody {
 export interface ClaimLocation extends RawBody {
   claim: string;
   positions: Position[] | null;
+  /** 0-based statement index in the parent review (`more_claim_locations` on `/reviews/{id}`). */
+  index?: number | null;
 }
 
 /**
@@ -2871,6 +2873,10 @@ export type CheckItemInput =
   | string
   | {
       statement: string;
+      /** With `reviewId` on statement verifiers (`"fact"`, `"math"`, `"logic"`): 0-based statement index in the parent review. */
+      reviewIndex?: number | null;
+      /** Snake_case alias for `reviewIndex`. */
+      review_index?: number | null;
       positions?: Position[] | null;
       context?: string | null;
       url?: string | null;
@@ -2895,7 +2901,24 @@ export type CheckItemInput =
 export interface CheckOptions extends RequestOptions {
   /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, `"visual"`, or `"logic"`). Defaults to `"fact"`. */
   verifier?: VerifierKind;
-  /** Statements or structured items to check (1 to 20). */
+  /**
+   * Optional `review_id` of an existing `/review` owned by the caller.
+   * When set, `/check` inherits the review's context (`language`, `exclude_sources`,
+   * `supplied_sources`, entity glossary, and statement positions) and records
+   * completed findings on the parent review.
+   */
+  reviewId?: string | null;
+  /** Snake_case alias for `reviewId`. */
+  review_id?: string | null;
+  /**
+   * With `verifier: "citation"` and `reviewId`: 1 to 20 occurrence indexes from
+   * the parent review's `more_citations[].index` to check against the parent draft
+   * (omit `items` / `statements` / `statement` when set).
+   */
+  citationIndexes?: number[] | null;
+  /** Snake_case alias for `citationIndexes`. */
+  citation_indexes?: number[] | null;
+  /** Statements or structured items to check (1 to 20; omit when using `citationIndexes`). */
   items?: CheckItemInput[];
   /** Alias for `items`: statements or structured items to check (1 to 20). */
   statements?: CheckItemInput[];
