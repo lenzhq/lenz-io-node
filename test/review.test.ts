@@ -1378,3 +1378,102 @@ describe("review() suggested edits", () => {
     expect((await read(body)).claims[0]!.assessment.suggested_rewrite).toBeNull();
   });
 });
+
+describe("review progress, stats, and warnings", () => {
+  it("preserves progress, stats, and warnings on ReviewFull and ReviewIssues", async () => {
+    const body = {
+      ...COMPLETED,
+      progress: null,
+      stats: {
+        checked: 6,
+        issues: 2,
+        failed: 0,
+        unchecked: 3,
+        sources: 18,
+        domains: null,
+      },
+      warnings: [
+        {
+          code: "input_truncated",
+          verifier: null,
+          message: "Input exceeded 50,000 characters and was truncated.",
+        },
+        {
+          code: "citations_skipped",
+          verifier: "citation",
+          message: "Citation verification was skipped because the input was a single URL.",
+        },
+      ],
+    };
+    const fetch: typeof globalThis.fetch = async (url) => {
+      const isIssues = new URL(String(url)).searchParams.get("view") === "issues";
+      const payload = isIssues
+        ? { ...body, view: "issues", claims: undefined, citations: undefined }
+        : body;
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "x-lenz-api-version": "2026-10-11",
+        },
+      });
+    };
+    const client = new Lenz({ apiKey: "lenz_test", fetch });
+
+    const full = await client.getReview("rev_1");
+    expect(full.progress).toBeNull();
+    expect(full.stats).toEqual({
+      checked: 6,
+      issues: 2,
+      failed: 0,
+      unchecked: 3,
+      sources: 18,
+      domains: null,
+    });
+    expect(full.warnings).toEqual([
+      {
+        code: "input_truncated",
+        verifier: null,
+        message: "Input exceeded 50,000 characters and was truncated.",
+      },
+      {
+        code: "citations_skipped",
+        verifier: "citation",
+        message: "Citation verification was skipped because the input was a single URL.",
+      },
+    ]);
+
+    const issues = await client.getReview("rev_1", { view: "issues" });
+    expect(issues.progress).toBeNull();
+    expect(issues.stats?.domains).toBeNull();
+    expect(issues.warnings).toHaveLength(2);
+  });
+
+  it("preserves in-flight progress with total: null and leaves omitted fields absent", async () => {
+    const running = {
+      ...COMPLETED,
+      status: "assessing",
+      outcome: null,
+      completed_at: null,
+      poll_after_seconds: 2,
+      progress: {
+        message: "Reading draft",
+        completed: 0,
+        total: null,
+      },
+    };
+    const fetch: typeof globalThis.fetch = async () =>
+      new Response(JSON.stringify(running), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "x-lenz-api-version": "2026-10-11",
+        },
+      });
+    const client = new Lenz({ apiKey: "lenz_test", fetch });
+    const rev = await client.getReview("rev_running");
+    expect(rev.progress).toEqual({ message: "Reading draft", completed: 0, total: null });
+    expect("stats" in rev).toBe(false);
+    expect("warnings" in rev).toBe(false);
+  });
+});

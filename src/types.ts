@@ -2281,6 +2281,51 @@ export interface UncheckedItem extends RawBody {
   positions: Position[];
 }
 
+/**
+ * Live progress snapshot of an in-flight `/review` or `/check` run.
+ * `null` once the run reaches a terminal status (`completed`, `failed`, `cancelled`).
+ */
+export interface RunProgress extends RawBody {
+  /** Human-readable status line for the current stage. */
+  message: string;
+  /** Number of work items completed so far. */
+  completed: number;
+  /** Total work items planned, or `null` before the total is known. */
+  total: number | null;
+}
+
+/**
+ * Unified run-level summary counters on `/review`, `GET /reviews`, and `/check`.
+ * Replaces the legacy `summary` block with verifier-agnostic counts.
+ */
+export interface Stats extends RawBody {
+  /** Total statements and citations checked. */
+  checked: number;
+  /** Findings flagged as issues (`is_issue === true`). */
+  issues: number;
+  /** Checks that failed before reaching a verdict. */
+  failed: number;
+  /** Additional statements or citations found past the configured check budget. */
+  unchecked: number;
+  /** Distinct sources consulted during research, or `null` when unavailable. */
+  sources: number | null;
+  /** Distinct source domains consulted during research, or `null` when unavailable. */
+  domains: number | null;
+}
+
+/**
+ * Non-fatal run warning emitted on `/review` and `/check` (for example, when input
+ * was truncated or a verifier was skipped).
+ */
+export interface RunWarning extends RawBody {
+  /** Machine-readable warning code (open string set). */
+  code: string;
+  /** Verifier the warning applies to, or `null` for document-level warnings. */
+  verifier: VerifierKind | (string & NonNullable<unknown>) | null;
+  /** Human-readable explanation of the warning. */
+  message: string;
+}
+
 /** Alias for {@link Finding}. */
 export type ReviewFinding = Finding;
 
@@ -2296,7 +2341,16 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
   /** The output language, resolved (`""` reads as English). */
   language: string;
   policy: EscalationPolicy;
+  /**
+   * @deprecated Read `stats`, `warnings`, and `unchecked`.
+   */
   summary: ReviewSummary;
+  /** Live progress while the review is running; `null` once terminal. */
+  progress?: RunProgress | null;
+  /** Unified run-level counters across all verifiers. */
+  stats?: Stats | null;
+  /** Non-fatal warnings recorded during the review. */
+  warnings?: RunWarning[];
   credits: ReviewCredits;
   /** How long to wait before polling again; `null` once terminal. */
   poll_after_seconds: number | null;
@@ -2384,7 +2438,12 @@ export interface ReviewListItem extends RawBody {
   completed_at: string | null;
   language: string;
   policy: EscalationPolicy;
+  /**
+   * @deprecated Read `stats` (and `warnings` / `unchecked` on `getReview()`).
+   */
   summary: ReviewSummary;
+  /** Unified run-level counters across all verifiers. */
+  stats?: Stats | null;
   credits: ReviewCredits;
   failure: ReviewFailureBlock | null;
 }
@@ -2982,6 +3041,12 @@ export interface CheckResult extends RawBody, ResponseMeta {
   completed_at: string | null;
   language: string;
   poll_after_seconds: number | null;
+  /** Live progress while the check is running; `null` once terminal. */
+  progress?: RunProgress | null;
+  /** Unified run-level counters for this check. */
+  stats?: Stats | null;
+  /** Non-fatal warnings recorded during the check. */
+  warnings?: RunWarning[];
   credits: ReviewCredits;
   findings: Finding[];
   failure: Failure | null;

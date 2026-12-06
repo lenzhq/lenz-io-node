@@ -7,6 +7,7 @@ import {
   type ListReviewsOptions,
   type ReviewList,
   type ReviewListItem,
+  type Stats,
 } from "../src/index.js";
 import { normalizeReviewListItem } from "../src/compat.js";
 import { normalizeReviewList, withReviewListItemDefaults } from "../src/reviewDefaults.js";
@@ -520,6 +521,57 @@ describe("Review list item normalization & defaults", () => {
     expect(
       (plainOut.items[0]!.policy as unknown as Record<string, unknown>)["suggest_edits"],
     ).toBeUndefined();
+  });
+
+  it("preserves stats on ReviewListItem (including domains: null) and omits stats when absent", async () => {
+    const withStats = makeReviewItem("rev_stats", {
+      stats: {
+        checked: 8,
+        issues: 2,
+        failed: 1,
+        unchecked: 4,
+        sources: 14,
+        domains: null,
+      },
+    });
+    const partialStats = makeReviewItem("rev_partial_stats", {
+      stats: {
+        checked: 3,
+        issues: 0,
+        failed: 0,
+        unchecked: 0,
+      },
+    });
+    const withoutStats = makeReviewItem("rev_no_stats");
+    const { fetch } = mockFetchPages({
+      items: [withStats, partialStats, withoutStats],
+      page: 1,
+      page_size: 20,
+      total: 3,
+    });
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+
+    const res = await client.listReviews();
+    const s0: Stats | null | undefined = res.items[0]!.stats;
+    expect(s0).toEqual({
+      checked: 8,
+      issues: 2,
+      failed: 1,
+      unchecked: 4,
+      sources: 14,
+      domains: null,
+    });
+    expect(res.items[1]!.stats).toEqual({
+      checked: 3,
+      issues: 0,
+      failed: 0,
+      unchecked: 0,
+      sources: null,
+      domains: null,
+    });
+    expect("stats" in res.items[2]!).toBe(false);
+    // Input object not mutated
+    expect((partialStats["stats"] as Record<string, unknown>)["sources"]).toBeUndefined();
   });
 });
 
