@@ -63,6 +63,7 @@ export interface Source extends RawBody {
  * An evidence item supporting or refuting a claim.
  * Alias for {@link Source}.
  */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface Evidence extends Source {}
 
 /** Legacy pro/con debate entry retained only for historical verification records (adversarial debate is retired). */

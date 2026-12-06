@@ -137,7 +137,7 @@ async function conditions() {
         got === browser,
         got ? "browser build (no LenzWebhooks)" : "dist/index.js",
       );
-    } catch (e) {
+    } catch {
       // The browser build has no LenzWebhooks, so the worker's import fails: the control.
       report(
         `conditions ${list.join(",")}`,
