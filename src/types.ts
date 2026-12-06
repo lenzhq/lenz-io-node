@@ -1661,6 +1661,8 @@ export interface EscalationPolicy extends RawBody {
   confidence: ConfidenceBand[];
   max_verifications: number;
   max_assessments: number;
+  /** @deprecated No-op retained for 4.x compatibility. Always "standard" when omitted by the server. */
+  depth: "standard" | "low";
   /** How many of the draft's statements to fact-check (0-100, default 30). */
   max_checks?: number | null;
   /**
@@ -2451,6 +2453,8 @@ export interface ReviewInput {
   maxAssessments?: number;
   /** The deep-check cap (0-20). Default 5; `0` makes an assess-only review. */
   maxVerifications?: number;
+  /** @deprecated No-op retained for 4.x compatibility; ignored when sending requests. */
+  depth?: "standard" | "low";
   /**
    * Also check the draft's first N citations (1-20; links and DOIs, read from
    * `text`; keep a link as a markdown link, `[words](https://...)`): does
@@ -2754,6 +2758,8 @@ export interface ReviewEscalateOption {
   confidence?: ConfidenceBand[];
   maxAssessments?: number;
   maxVerifications?: number;
+  /** @deprecated No-op retained for 4.x compatibility; ignored when sending requests. */
+  depth?: "standard" | "low";
   maxCitations?: number;
   suggestEdits?: boolean;
 }
@@ -2782,6 +2788,8 @@ export interface ReviewFileOptions extends RequestOptions {
   maxAssessments?: number;
   /** The deep-check cap (0-20). */
   maxVerifications?: number;
+  /** @deprecated No-op retained for 4.x compatibility; ignored when sending requests. */
+  depth?: "standard" | "low";
   /** Also check the document's first N citations (1-20). */
   maxCitations?: number;
   /** Return suggested edits for claims with rewrites. */

@@ -214,6 +214,30 @@ describe("reviewFile()", () => {
     ]);
   });
 
+  it("accepts deprecated depth (top-level and escalate.depth) as a silent no-op without sending it on the wire", async () => {
+    const { fetch, calls } = makeFetch([
+      { status: 202, body: { review_id: "r1", status: "queued" } },
+      { status: 202, body: { review_id: "r2", status: "queued" } },
+    ]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    await client.reviewFile(new Uint8Array([1, 2, 3]), {
+      filename: "test.docx",
+      depth: "low",
+    });
+    await client.reviewFile(new Uint8Array([1, 2, 3]), {
+      filename: "test.docx",
+      escalate: { maxAssessments: 5, depth: "low" },
+    });
+
+    const firstBody = calls[0]!.init.body as FormData;
+    expect(firstBody.get("escalate")).toBeNull();
+
+    const secondBody = calls[1]!.init.body as FormData;
+    expect(JSON.parse(String(secondBody.get("escalate")))).toEqual({
+      max_assessments: 5,
+    });
+  });
+
   it("sends top-level multipart max_checks via maxChecks or max_checks and validates range/conflicts", async () => {
     const { fetch, calls } = makeFetch([
       { status: 202, body: { review_id: "r1", status: "queued" } },
