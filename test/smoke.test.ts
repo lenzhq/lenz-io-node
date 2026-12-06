@@ -105,10 +105,10 @@ maybe("smoke", () => {
       ).toBeTruthy();
       return;
     }
-    expect(err.taskId).toBeTruthy();
+    expect(err.checkId).toBeTruthy();
     expect(err.idempotencyKey).toBeTruthy();
-    const out = await client.cancelCheck(err.taskId!);
-    expect(out.check_id).toBe(err.taskId);
+    const out = await client.cancelCheck(err.checkId!);
+    expect(out.check_id).toBe(err.checkId);
   }, 60_000);
 
   it("webhook signature roundtrip", () => {

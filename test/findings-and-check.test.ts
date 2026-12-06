@@ -846,4 +846,31 @@ describe("check.* webhooks", () => {
       }
     },
   );
+
+  it("attaches checkId to LenzAbortError when onProgress aborts on a sync-completed check", async () => {
+    const fetchMock: typeof fetch = async () =>
+      jsonResponse({
+        check_id: "chk_sync_abort",
+        verifier: "fact",
+        status: "completed",
+        outcome: "issues_found",
+        created_at: "2026-10-11T10:00:00Z",
+        completed_at: "2026-10-11T10:00:01Z",
+        language: "en",
+        poll_after_seconds: null,
+        credits: { charged: 1 },
+        findings: [SAMPLE_FACT_FINDING],
+        failure: null,
+      });
+    const client = new Lenz({ apiKey: "lenz_test", fetch: fetchMock });
+    const controller = new AbortController();
+    const err = await client
+      .checkAndWait(
+        { verifier: "fact", items: [{ statement: "Test claim" }] },
+        { signal: controller.signal, onProgress: () => controller.abort() },
+      )
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LenzAbortError);
+    expect((err as LenzAbortError).checkId).toBe("chk_sync_abort");
+  });
 });

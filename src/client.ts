@@ -4021,16 +4021,18 @@ export class Lenz {
           started.status === "failed" ||
           started.status === "cancelled"
         ) {
-          if (onUpdate) {
-            try {
-              onUpdate(started);
-            } catch {
-              // ignore callback error
+          return withAbortContext({ checkId }, async () => {
+            if (onUpdate) {
+              try {
+                onUpdate(started);
+              } catch {
+                // ignore callback error
+              }
             }
-          }
-          throwIfAborted(call.signals);
-          if (started.status === "completed") return started;
-          throw new CheckFailedError(withCheckDefaults(started));
+            throwIfAborted(call.signals);
+            if (started.status === "completed") return started;
+            throw new CheckFailedError(withCheckDefaults(started));
+          });
         }
         const deadline = Date.now() + timeoutMs;
         const ended = { value: false };
