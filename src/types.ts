@@ -2283,7 +2283,8 @@ export interface UncheckedItem extends RawBody {
 
 /**
  * Live progress snapshot of an in-flight `/review` or `/check` run.
- * `null` once the run reaches a terminal status (`completed`, `failed`, `cancelled`).
+ * `null` or absent once the run reaches a terminal status (`completed`,
+ * `failed`, `cancelled`) or on older API payloads.
  */
 export interface RunProgress extends RawBody {
   /** Human-readable status line for the current stage. */
@@ -2296,7 +2297,8 @@ export interface RunProgress extends RawBody {
 
 /**
  * Unified run-level summary counters on `/review`, `GET /reviews`, and `/check`.
- * Replaces the legacy `summary` block with verifier-agnostic counts.
+ * On `/review` and `GET /reviews`, replaces the legacy `summary` block with
+ * verifier-agnostic counts.
  */
 export interface Stats extends RawBody {
   /** Total statements and citations checked. */

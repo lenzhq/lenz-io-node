@@ -272,6 +272,19 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
   RunProgress: new Set(["message", "completed", "total"]),
   Stats: new Set(["checked", "issues", "failed", "unchecked", "sources", "domains"]),
   RunWarning: new Set(["code", "verifier", "message"]),
+  ReviewListItem: new Set([
+    "review_id",
+    "status",
+    "outcome",
+    "created_at",
+    "completed_at",
+    "language",
+    "policy",
+    "summary",
+    "stats",
+    "credits",
+    "failure",
+  ]),
   UncheckedItem: new Set(["verifier", "index", "statement", "citation", "positions"]),
   EscalationPolicy: new Set([
     "verdicts",
@@ -561,6 +574,13 @@ const REVIEW_ENVELOPE_NESTED: Record<string, string | null> = {
 const NESTED: Record<string, Record<string, string | null>> = {
   ReviewFull: { ...REVIEW_ENVELOPE_NESTED, claims: "ReviewClaim", citations: "ReviewCitation" },
   ReviewIssues: REVIEW_ENVELOPE_NESTED,
+  ReviewListItem: {
+    policy: "EscalationPolicy",
+    summary: "ReviewSummary",
+    stats: "Stats",
+    credits: "ReviewCredits",
+    failure: "ReviewFailureBlock",
+  },
   UncheckedItem: { positions: "Position" },
   ReviewSummary: {
     assessments: "ReviewAssessmentCounts",
@@ -1404,6 +1424,103 @@ describe("review fixtures", () => {
     expect(older.more_claim_locations ?? null).toBeNull();
     const olderIssues = loadFixture("review_completed_issues.json") as unknown as ReviewIssues;
     expect(olderIssues.more_claim_locations ?? null).toBeNull();
+  });
+
+  it("walks RunProgress, Stats, and RunWarning across ReviewFull, ReviewIssues, ReviewListItem, CheckResult, and webhooks", () => {
+    const runningProgress = { message: "Checking statements", completed: 2, total: 5 };
+    const stats = {
+      checked: 5,
+      issues: 1,
+      failed: 0,
+      unchecked: 2,
+      sources: 11,
+      domains: null,
+    };
+    const warnings = [
+      { code: "input_truncated", verifier: null, message: "Draft truncated at 50,000 characters." },
+      { code: "citations_skipped", verifier: "citation", message: "Citation check skipped." },
+    ];
+
+    const completedFixture = loadFixture("review_completed.json");
+    const completedReview = {
+      ...completedFixture,
+      progress: null,
+      stats,
+      warnings,
+    };
+    const runningReview = {
+      ...loadFixture("review_assessing.json"),
+      progress: runningProgress,
+      stats,
+      warnings: [],
+    };
+    const issuesReview = {
+      ...loadFixture("review_completed_issues.json"),
+      progress: null,
+      stats,
+      warnings,
+    };
+    const listItem = {
+      review_id: "rev_list_1",
+      status: "completed",
+      outcome: "issues_found",
+      created_at: "2026-10-11T10:00:00Z",
+      completed_at: "2026-10-11T10:01:00Z",
+      language: "en",
+      policy: completedFixture["policy"],
+      summary: completedFixture["summary"],
+      stats,
+      credits: completedFixture["credits"],
+      failure: null,
+    };
+    const checkResult = {
+      check_id: "chk_contract_1",
+      verifier: "fact",
+      status: "completed",
+      outcome: "clean",
+      created_at: "2026-10-11T10:00:00Z",
+      completed_at: "2026-10-11T10:00:08Z",
+      language: "en",
+      poll_after_seconds: null,
+      progress: null,
+      stats,
+      warnings,
+      credits: { charged: 1 },
+      findings: [],
+      failure: null,
+    };
+    const reviewWebhook = {
+      ...loadFixture("review_webhook_completed.json"),
+      review: completedReview,
+    };
+    const checkWebhook = {
+      event: "check.completed",
+      event_id: "evt_chk_1",
+      check_id: "chk_contract_1",
+      status: "completed",
+      check: checkResult,
+      attempt: 1,
+      delivered_at: "2026-10-11T10:00:09Z",
+    };
+
+    expect(walk(runningReview, "ReviewFull", "")).toEqual([]);
+    expect(walk(completedReview, "ReviewFull", "")).toEqual([]);
+    expect(walk(issuesReview, "ReviewIssues", "")).toEqual([]);
+    expect(walk(listItem, "ReviewListItem", "")).toEqual([]);
+    expect(walk(checkResult, "CheckResult", "")).toEqual([]);
+    expect(walk(reviewWebhook, "ReviewWebhookPayload", "")).toEqual([]);
+    expect(walk(checkWebhook, "CheckWebhookPayload", "")).toEqual([]);
+
+    // Unknown nested fields inside progress, stats, or warnings must fail walk().
+    expect(
+      walk({ ...runningReview, progress: { ...runningProgress, extra_p: 1 } }, "ReviewFull", ""),
+    ).toEqual(["progress: unknown server field 'extra_p' (interface=RunProgress)"]);
+    expect(walk({ ...listItem, stats: { ...stats, extra_s: 1 } }, "ReviewListItem", "")).toEqual([
+      "stats: unknown server field 'extra_s' (interface=Stats)",
+    ]);
+    expect(
+      walk({ ...checkResult, warnings: [{ ...warnings[0], extra_w: true }] }, "CheckResult", ""),
+    ).toEqual(["warnings[0]: unknown server field 'extra_w' (interface=RunWarning)"]);
   });
 
   it("the review_in_flight 429 maps to a rate-limit error with retryAfter", () => {

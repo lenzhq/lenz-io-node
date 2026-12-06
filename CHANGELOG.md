@@ -13,6 +13,7 @@ All notable changes to this SDK are documented here. Format follows
 - `ExtractedStatement` (`out.statements` on `extract` and `extractFile`), with `statement` and `positions`.
 - Top-level `maxChecks` / `max_checks` (0–100, default 30), `maxCitations`, and `suggestEdits` options on `review`, `reviewAndWait`, `reviewFile`, and `reviewFileAndWait`, plus optional `EscalationPolicy.max_checks`.
 - Parent-review linking on `check` and `checkAndWait`: optional `reviewId` / `review_id` and `items[].reviewIndex` / `review_index` (with optional `statement` when `reviewIndex` is set, uniformly across `fact`, `citation`, `math`, and `logic`, and accepting `UncheckedItem` directly in `items[]`), unified `ReviewEnvelope.unchecked` (`UncheckedItem[] | null`), plus optional `ClaimLocation.index` (`MoreClaimLocation`) on `more_claim_locations`.
+- Unified `RunProgress`, `Stats`, and `RunWarning` types (exported from both Node and browser entry points) with optional `progress`, `stats`, and `warnings` on `ReviewEnvelope` (`ReviewFull`, `ReviewIssues`) and `CheckResult` (`Check`), and optional `stats` on `ReviewListItem`.
 
 ### Changed
 
@@ -24,6 +25,7 @@ All notable changes to this SDK are documented here. Format follows
 
 - `EscalationPolicy.depth` and the `depth` option on `ReviewInput`, `ReviewEscalateOption`, and `ReviewFileOptions` (`review`, `reviewAndWait`, `reviewFile`, `reviewFileAndWait`): retained as silent no-ops for 4.x compatibility. Requests omit `depth` from wire payloads, and `review.policy.depth` defaults to `"standard"` when omitted by the server.
 - `verify`, `verifyAndWait`, `verifyBatch`, `verifyBatchAndWait`, `assess`, `citecheck`, and `citecheckAndWait` are marked `@deprecated` in favor of `check` and `checkAndWait` (kept functional for backward compatibility).
+- `ReviewEnvelope.summary` and `ReviewListItem.summary` are marked `@deprecated` in favor of `stats`, `warnings`, and `unchecked` (kept populated for backward compatibility).
 
 ## [4.1.0] - 2026-11-30
 

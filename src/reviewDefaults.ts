@@ -54,7 +54,9 @@ function fillRunMetaDefaults(b: Record<string, unknown>): void {
   if (isObject(b["stats"])) {
     b["stats"] = normalizeStatsDefaults(b["stats"]);
   }
-  if (Array.isArray(b["warnings"])) {
+  if (b["warnings"] === null) {
+    b["warnings"] = [];
+  } else if (Array.isArray(b["warnings"])) {
     b["warnings"] = normalizeWarningsDefaults(b["warnings"] as unknown[]);
   }
 }

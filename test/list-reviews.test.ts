@@ -570,8 +570,25 @@ describe("Review list item normalization & defaults", () => {
       domains: null,
     });
     expect("stats" in res.items[2]!).toBe(false);
-    // Input object not mutated
-    expect((partialStats["stats"] as Record<string, unknown>)["sources"]).toBeUndefined();
+
+    // Direct frozen-object test proves zero mutation and legacyAliases: false pass-through
+    const frozenStats = Object.freeze({ checked: 3, issues: 0, failed: 0, unchecked: 0 });
+    const frozenItem = Object.freeze({
+      review_id: "rev_frozen_list",
+      stats: frozenStats,
+    });
+    const aliasedItem = withReviewListItemDefaults(frozenItem, true) as Record<string, unknown>;
+    expect(aliasedItem["stats"]).toEqual({
+      checked: 3,
+      issues: 0,
+      failed: 0,
+      unchecked: 0,
+      sources: null,
+      domains: null,
+    });
+    const rawItemOut = withReviewListItemDefaults(frozenItem, false) as Record<string, unknown>;
+    expect(rawItemOut).toBe(frozenItem);
+    expect("sources" in (rawItemOut["stats"] as Record<string, unknown>)).toBe(false);
   });
 });
 
