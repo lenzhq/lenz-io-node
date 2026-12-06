@@ -3850,14 +3850,18 @@ export class Lenz {
   // ── Verifier check (`POST /check`, `GET /checks/{check_id}`, `POST /checks/{check_id}/cancel`) ──
 
   /**
-   * Run a specific verifier (`"fact"`, `"citation"`, `"math"`, `"visual"`, or `"logic"`)
-   * on 1 to 20 statements (`POST /api/v1/check`).
+   * Run a specific verifier (`"fact"`, `"citation"`, `"math"`, or `"logic"`)
+   * on 1 to 20 statements (`POST /api/v1/check`). `"visual"` is rejected here;
+   * it runs on figures in uploaded files through {@link reviewFile}.
    *
    * Returns a completed `CheckResult` (`status: "completed"`, with `findings[]`)
    * when the verifier completes synchronously (`math`, `logic`, or cached `fact`),
    * or a queued `CheckResult` (`status: "queued"`) for async runs (`fact`,
    * `citation`, or `wait: false`). Use {@link checkAndWait} to automatically wait for
    * async checks to finish.
+   *
+   * Pricing: 1 check per item, whether or not an issue is found (cached answers,
+   * unchecked citations and failed rows cost 0).
    */
   async check(options: CheckOptions, reqOptions?: RequestOptions): Promise<Result<CheckResult>> {
     requireObject(options, "check()", "options");
