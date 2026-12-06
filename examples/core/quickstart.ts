@@ -1,75 +1,76 @@
 /**
- * Lenz quickstart — the canonical three-primitive integration.
+ * Lenz quickstart — review a whole draft, or compose `/extract` and `/check`.
  *
  *   export LENZ_API_KEY=lenz_...
  *   npx tsx examples/core/quickstart.ts
  *
- * The pattern: `extract` pulls claims out of any text, ONE `assess` call
- * returns a fast 3-model verdict on each of them (up to 20 per call, one
- * row per claim), and `verify` escalates the low-confidence rows to the full
- * multi-model panel with citations.
+ * Three endpoints cover the integration surface:
+ *   - `review` checks a whole document across five verifiers (`fact`,
+ *     `citation`, `math`, `visual`, `logic`) up to `maxChecks` (default 30)
+ *     and returns unified `findings[]` plus any `unchecked[]` items.
+ *   - `extract` pulls atomic `statements[]` out of text, URLs, or files
+ *     (1 check when at least one statement is returned and not cached; 0 when
+ *     none are found or cached).
+ *   - `check` runs one verifier on 1 to 20 items and returns `findings[]`
+ *     (1 check per fact statement or citation checked; fuller fact
+ *     investigations carry 0 extra checks).
  *
- * The demo claim is cached for an hour after anyone verifies it, so the
- * verify call can come back in seconds; otherwise it runs the full
- * pipeline (~90s) like your own claims. Use webhooks for production
- * async flows.
+ * Verdict caching is scoped per account (24h default, 1h for time-sensitive
+ * statements); cache hits cost 0 checks. Use webhooks for production async
+ * workflows.
  */
 
 import { Lenz } from "lenz-io";
-import type { AssessClaim } from "lenz-io";
 
 async function main(): Promise<void> {
   const client = new Lenz();
 
-  // 1. extract — pull verifiable claims out of any text (free)
-  const out = await client.extract({
-    text: "Sharks don't get cancer. The Eiffel Tower is 330m tall.",
+  // 1. Review a whole draft in one call across facts, citations, math, and logic.
+  const review = await client.reviewAndWait({
+    text: "Voyager 1 was launched in 1977. Humans use only 10% of their brains.",
+    maxChecks: 30,
+    suggestEdits: true,
   });
-  const claims = (out.claims ?? []).map((c) => c.claim);
-  console.log(`Extracted ${claims.length} claims:`);
-  for (const c of claims) console.log(`  - ${c}`);
-  console.log("");
 
-  // 2. assess — one call per 20 claims (extract finds up to 100), one row
-  //    per claim in the same order (~15s a call, sync). A row with status
-  //    "failed" has a failure (code + hint); a compound item lists the rest
-  //    of its claims in more_claims.
-  const quick: AssessClaim[] = [];
-  for (let i = 0; i < claims.length; i += 20) {
-    quick.push(...(await client.assess({ claims: claims.slice(i, i + 20) })).claims);
-  }
-  for (const c of quick) {
-    console.log(
-      `  ${(c.verdict ?? "").padEnd(12)}  conf=${(c.confidence ?? "").padEnd(7)}  ${c.claim}`,
-    );
-    if (c.failure?.hint) console.log(`      hint: ${c.failure.hint}`);
-  }
-  console.log("");
-
-  // 3. verify — escalate the low-confidence rows to the full multi-model panel
-  //    for citations + audit. The demo claim stands in when nothing came
-  //    back low-confidence, so the walkthrough always reaches step 3.
-  // verifyBatchAndWait takes up to 20 claims a call: the first 20 here
-  const doubtful = quick
-    .filter((c) => c.status !== "failed" && c.confidence === "low" && c.claim)
-    .map((c) => ({ claim: c.claim! }))
-    .slice(0, 20);
-  const results = await client.verifyBatchAndWait({
-    claims: doubtful.length ? doubtful : [{ claim: "Sharks don't get cancer" }],
-  });
-  for (const r of results) {
-    if (r.status !== "completed") {
-      console.log(`${r.claim} → ${r.status}`); // needs_input | failed | timeout
-      continue;
+  console.log(`Review outcome: ${review.outcome}`); // clean | issues_found | incomplete | unchecked
+  for (const f of review.findings) {
+    if (f.status === "failed") continue;
+    const tag = f.is_issue ? "ISSUE" : "OK";
+    console.log(`  [${tag}] (${f.verifier}) ${f.verdict}: ${f.statement}`);
+    if (f.is_issue && f.suggestion?.rewrite) {
+      console.log(`    Rewrite: ${f.suggestion.rewrite}`);
     }
-    const v = r.verification!;
-    console.log(`Verdict: ${v.verdict} (lenz_score ${v.lenz_score}, confidence ${v.confidence})`);
-    console.log(`Summary: ${v.executive_summary}`);
-    console.log("");
-    console.log("Top sources:");
-    for (const source of (v.sources ?? []).slice(0, 3)) {
-      console.log(`  - ${source.title}`);
-      console.log(`    ${source.url}`);
+  }
+  console.log(`Checks charged: ${review.credits.charged}\n`);
+
+  // 2. Or compose `extract` -> `check` when your pipeline filters or routes
+  //    statements before checking them.
+  const extracted = await client.extract({
+    text: "Sharks don't get cancer. The Eiffel Tower is 330 meters tall.",
+  });
+  const statements = extracted.statements ?? [];
+  console.log(`Extracted ${statements.length} statement(s):`);
+  for (const s of statements) console.log(`  - ${s.statement}`);
+  console.log("");
+
+  if (statements.length > 0) {
+    const checked = await client.checkAndWait({
+      verifier: "fact",
+      items: statements.slice(0, 20),
+      suggestRewrite: true,
+    });
+
+    for (const f of checked.findings) {
+      if (f.status === "failed") {
+        console.log(`${f.statement} -> failed (${f.failure?.code})`);
+        continue;
+      }
+      console.log(`Verdict: ${f.verdict} (confidence: ${f.confidence}, issue: ${f.is_issue})`);
+      if (f.rationale) console.log(`Rationale: ${f.rationale}`);
+      for (const source of (f.fact?.sources ?? []).slice(0, 3)) {
+        console.log(`  - ${source.title}: ${source.url}`);
+      }
+      console.log("");
     }
   }
 }

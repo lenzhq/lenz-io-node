@@ -1,15 +1,15 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "Lenz Node & TypeScript SDK (lenz-io)",
-  "description": "Official TypeScript / Node.js SDK for the Lenz Accuracy Verification API (/extract, /assess, /verify, /citecheck, /review) — check the facts, figures, and citations in your work against primary and authoritative sources.",
+  "description": "Official TypeScript / Node.js SDK for the Lenz Accuracy Verification API (/review, /extract, /check) — check the facts, figures, and citations in your work against primary and authoritative sources.",
   "excludeFolders": ["tests", "test", ".github", "dist", "node_modules"],
   "rules": [
-    "Install with `npm install lenz-io` and import `import { Lenz } from \"lenz-io\"`.",
-    "The client reads `LENZ_API_KEY` (`lenz_...`) from the environment by default (`new Lenz()`).",
-    "Use `await client.assess({ claim })` or `await client.assess({ claims })` for fast (~15s) multi-model triage returning `claims` with `verdict`, `confidence`, `rationale`, `searched_pages`, and `suggested_rewrite`.",
-    "Use `await client.verifyAndWait({ claim })` for deep sourced verification (takes about a minute or two, returning `verdict`, `lenz_score` 1-10 or `null` on 'No Public Record', `confidence`, `key_finding`, `executive_summary`, and `sources`).",
-    "Use `await client.reviewAndWait({ text, maxCitations: 20 })` or `await client.reviewFileAndWait(bytes, { filename })` (.docx, .pdf, image, audio) to verify claims and citations in a document (`review.outcome`, `review.issues`, `review.citation_issues`).",
-    "Use `await client.citecheckAndWait({ text, maxCitations: 10 })` or `await client.citecheckAndWait({ pairs: [{ statement, url }] })` to verify URLs, DOIs, and legal citations (`cite`) against their sources.",
-    "When `verdict === \"No Public Record\"`, `lenz_score` is `null` — no public record in the evidence settles the claim, which does not make it false."
+    "Install with `npm install lenz-io` and import `import { Lenz } from \"lenz-io\"`; `new Lenz()` reads `LENZ_API_KEY` (`lenz_...`) from the environment.",
+    "Order and prefer the three primary endpoints: `/review` (`reviewAndWait`, `reviewFileAndWait`), `/extract` (`extract`, `extractFile`), and `/check` (`checkAndWait`). Legacy `assess`, `verify*`, and `citecheck*` remain available for existing callers.",
+    "Use `await client.reviewAndWait({ text, maxChecks: 30, suggestEdits: true })` or `await client.reviewFileAndWait(bytes, { filename })` (.docx, .pdf, image, audio) to check a whole document across five verifiers (`fact`, `citation`, `math`, `visual`, `logic`), reading `review.findings`, `review.unchecked`, and `review.outcome`.",
+    "Use `await client.extract({ text, locate: true })` to pull atomic statements from text, URLs, or files via `extracted.statements` (`{ statement, positions }`; `extracted.claims` is deprecated).",
+    "Use `await client.checkAndWait({ verifier, items, context, excludeSources, suppliedSources, suggestRewrite })` to run one verifier (`\"fact\" | \"citation\" | \"math\" | \"logic\"`; no `depth` option) on 1 to 20 items, or pass `reviewId` with items from `review.unchecked` (`{ reviewIndex }`) to check items past `maxChecks` against the parent review.",
+    "Branch on `finding.is_issue` (and `finding.status === \"failed\"`). Accuracy verdicts are `Accurate`, `Mostly accurate`, `Mixed`, `Mostly inaccurate`, `Inaccurate`, or `No Public Record` (neither confirmed nor refuted — never treat it as `Inaccurate`); citation verdicts are `Supported`, `Partly supported`, `Contradicted`, `Unsupported`, or `Not checked`.",
+    "Usage is metered in checks (wire JSON keeps `credits.charged`): 1 check per checked fact statement or citation (fuller fact investigations carry 0 extra checks), 0 checks for clean `math`/`visual`/`logic` and 1 per surfaced issue, 1 check per non-cached standalone `/extract` returning at least 1 statement, and 0 checks on per-account cache hits."
   ]
 }

@@ -1,14 +1,15 @@
 /**
- * Multi-language output — Spanish verification.
+ * Multi-language output — Spanish check.
  *
  *   export LENZ_API_KEY=lenz_...
  *   npx tsx examples/core/verify-spanish.ts
  *
- * The same API and same SDK; pass `language: "es"` (or any of the 12
- * supported codes: en, es, de, fr, it, pt, nl, sv, da, no, fi, bg) and
- * the response's free-form prose comes back in that language. Verdict
- * labels (True / Mostly True / Mixed / Mostly False / False) stay English so SDK
- * consumers can branch on them deterministically.
+ * Pass `language: "es"` — or any of the 39 supported ISO 639-1 language codes
+ * (for example `en`, `es`, `de`, `fr`, `it`, `pt`, `nl`, `pl`, `ru`, `ko`,
+ * `hi`, `ar`), or `"auto"` — and free-form prose (`rationale`,
+ * `suggestion.rewrite`) comes back in that language. Verdict enums (`Accurate`,
+ * `Mostly accurate`, `Mixed`, `Mostly inaccurate`, `Inaccurate`,
+ * `No Public Record`) stay in English so callers can branch deterministically.
  */
 
 import { Lenz } from "lenz-io";
@@ -16,15 +17,17 @@ import { Lenz } from "lenz-io";
 async function main(): Promise<void> {
   const client = new Lenz();
 
-  const v = await client.verifyAndWait({
-    claim: "La Tierra es plana",
+  const checked = await client.checkAndWait({
+    statement: "La Tierra es plana",
     language: "es",
+    suggestRewrite: true,
   });
 
-  console.log(`verdict: ${v.verdict}`); // 'False' (English enum)
-  console.log(`language: ${v.language}`); // 'es'
-  console.log(`claim: ${v.claim}`); // 'La Tierra es plana'
-  console.log(`executive_summary: ${v.executive_summary}`); // Spanish prose
+  const finding = checked.findings[0];
+  console.log(`verdict: ${finding?.verdict}`); // 'Inaccurate' (English enum)
+  console.log(`language: ${checked.language}`); // 'es'
+  console.log(`statement: ${finding?.statement}`);
+  console.log(`rationale: ${finding?.rationale}`); // Spanish prose
 }
 
 void main();

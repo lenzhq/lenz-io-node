@@ -7,9 +7,9 @@
  *
  *   export LENZ_WEBHOOK_SECRET=whsec_...
  *
- * Then point your Lenz API key's webhook URL at https://<your-host>/api/lenz-webhook
- * on the /api-credentials page, or pass `webhookUrl: ...` on individual
- * verify() calls.
+ * Point your API key's default webhook URL at https://<your-host>/api/lenz-webhook
+ * on /api-credentials, or pass `webhookUrl` on individual `review()`, `check()`,
+ * or `verify()` calls.
  *
  * Next.js route handlers take and return the standard `Request` / `Response`,
  * so this file needs no import from `next`.
@@ -38,14 +38,22 @@ export async function POST(request: Request): Promise<Response> {
     throw exc;
   }
 
-  if (isEvent(event, "verification.completed")) {
+  if (isEvent(event, "review.completed")) {
+    // Dedupe on eventId: every retry of one delivery carries the same id.
+    const issues = event.review.findings
+      ? event.review.findings.filter((f) => f.is_issue).length
+      : event.review.issues.length;
+    console.log(`Review ${event.reviewId}: ${issues} issue(s) (event ${event.eventId})`);
+  } else if (isEvent(event, "check.completed")) {
+    const issues = event.check.findings.filter((f) => f.is_issue).length;
+    console.log(`Check ${event.checkId}: ${issues} issue(s) (event ${event.eventId})`);
+  } else if (isEvent(event, "certificate.timestamped")) {
+    console.log(`Certificate timestamped: ${event.coverage.certificate_id}`);
+  } else if (isEvent(event, "verification.completed")) {
     const r = event.verification.result;
     console.log(`Completed: ${event.verificationId} -> ${r.verdict} (lenz_score ${r.lenz_score})`);
   } else if (isEvent(event, "verification.failed")) {
     console.warn(`Verification failed: ${event.taskId} (${event.failure?.code})`);
-  } else if (isEvent(event, "review.completed")) {
-    // Dedupe on eventId: every retry of one delivery carries the same one.
-    console.log(`Review ${event.reviewId}: ${event.review.issues.length} issue(s)`);
   } else {
     // An event you do not handle: acknowledge it. New kinds are added without
     // a major release.

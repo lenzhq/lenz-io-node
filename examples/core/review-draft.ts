@@ -1,13 +1,14 @@
 /**
- * Review a draft in one call: Lenz reads its claims, gives each a quick
- * verdict, deep-checks the doubtful ones and returns the issues, with
- * suggested rewrites.
+ * Review a draft in one call across facts, citations, math, and logic, with
+ * suggested edits on flagged statements.
  *
  *   export LENZ_API_KEY=lenz_...
  *   npx tsx examples/core/review-draft.ts
  *
- * Takes 2-4 minutes. Credits: 1 per claim assessed, plus 10 per deep check
- * (5 at depth "low"); `review.credits.charged` says what it cost.
+ * `maxChecks` (0–100, default 30) caps checks across all verifiers, citations
+ * included. Fact and citation checks cost 1 check per item checked; `math`,
+ * `visual` (on `reviewFile`), and `logic` cost 0 checks when clean and 1 check
+ * when an issue is surfaced. `review.credits.charged` reports checks spent.
  */
 
 import { Lenz, ReviewFailedError, ReviewTimeoutError } from "lenz-io";
@@ -22,23 +23,33 @@ async function main(): Promise<void> {
   const client = new Lenz();
   try {
     const review = await client.reviewAndWait(
-      { text: draft, suggestEdits: true },
+      { text: draft, maxChecks: 30, suggestEdits: true },
       {
-        // The quick verdicts land before the deep checks: show them as they come.
-        onUpdate: (r) => console.log(`... ${r.status}: ${r.claims.length} claim(s) read`),
+        onUpdate: (r) => console.log(`... ${r.status}: ${r.findings.length} finding(s)`),
       },
     );
     console.log(`Outcome: ${review.outcome}`); // clean | issues_found | incomplete | unchecked
-    for (const issue of review.issues) {
-      console.log(`- ${issue.verdict} (${issue.confidence}): ${issue.claim}`);
-      if (issue.suggested_rewrite) console.log(`  Suggested rewrite: ${issue.suggested_rewrite}`);
-    }
-    for (const row of review.claims) {
-      if (row.assessment?.status === "failed") {
-        console.log(`  Not checked: ${row.claim} (${row.assessment.failure?.code})`);
+
+    for (const f of review.findings) {
+      if (f.status === "failed") {
+        console.log(`  Not checked (${f.verifier}): ${f.statement} (${f.failure?.code})`);
+        continue;
+      }
+      if (!f.is_issue) continue;
+
+      console.log(`- [${f.verifier}] ${f.verdict} (${f.confidence}): ${f.statement}`);
+      if (f.rationale) console.log(`  Rationale: ${f.rationale}`);
+      if (f.suggestion?.rewrite) {
+        console.log(`  Suggested rewrite: ${f.suggestion.rewrite}`);
       }
     }
-    console.log(`Credits charged: ${review.credits.charged}`);
+
+    if (review.unchecked?.length) {
+      console.log(
+        `${review.unchecked.length} item(s) past maxChecks; pass any to client.checkAndWait({ reviewId: "${review.review_id}", verifier: item.verifier, items: [item] }).`,
+      );
+    }
+    console.log(`Checks charged: ${review.credits.charged}`);
   } catch (exc) {
     if (exc instanceof ReviewTimeoutError) {
       // Still running on the server: read it later, never resubmit it.

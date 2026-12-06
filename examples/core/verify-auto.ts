@@ -1,15 +1,14 @@
 /**
- * Multi-language output — answer in the language of the text.
+ * Multi-language output — answer in the language of the submitted text.
  *
  *   export LENZ_API_KEY=lenz_...
  *   npx tsx examples/core/verify-auto.ts
  *
- * Pass `language: "auto"` on `assess`, `verify`, `verifyAndWait`,
- * or `extract` and the answer comes back in the language of the
- * submitted text (for `extract`, the claims are written in it, and
- * the result's `language` is the code that was used). A
- * concrete code such as "es" always wins; omit `language` for English.
- * `verifyBatch`, `citecheck` and `review` do not accept "auto".
+ * Pass `language: "auto"` on `review`, `extract`, or `check` (as well as legacy
+ * `assess` and `verify`) and free-form prose comes back in the language of the
+ * submitted text, with the resolved ISO 639-1 code returned on `language`. An
+ * explicit code such as `"es"` always wins; omit `language` for English.
+ * Legacy `verifyBatch` and `citecheck` do not accept `"auto"`.
  */
 
 import { Lenz } from "lenz-io";
@@ -17,14 +16,15 @@ import { Lenz } from "lenz-io";
 async function main(): Promise<void> {
   const client = new Lenz();
 
-  const v = await client.verifyAndWait({
-    claim: "Die Erde ist flach",
+  const checked = await client.checkAndWait({
+    statement: "Die Erde ist flach",
     language: "auto",
   });
 
-  console.log(`verdict: ${v.verdict}`); // 'False' (English enum)
-  console.log(`language: ${v.language}`); // 'de'
-  console.log(`executive_summary: ${v.executive_summary}`); // German prose
+  const finding = checked.findings[0];
+  console.log(`verdict: ${finding?.verdict}`); // 'Inaccurate' (English enum)
+  console.log(`language: ${checked.language}`); // 'de'
+  console.log(`rationale: ${finding?.rationale}`); // German prose
 }
 
 void main();

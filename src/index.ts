@@ -3,36 +3,40 @@
  *
  *     npm install lenz-io
  *
- * Check the facts, figures, and citations in your work. Five API calls:
- * `extract`, `assess` and `verify` form a research-depth ladder (find
- * claims, judge them fast, prove them deep); `review` runs it on a
- * whole draft and `citecheck` checks a draft's citations on their own.
+ * Check the facts, figures, and citations in your work. Three primary API
+ * surfaces (`review`, `extract`, `check`) across five verifiers (`fact`,
+ * `citation`, `math`, `visual`, `logic`):
+ *
+ * - `review` / `reviewFile` — check a whole document, URL, image, or audio
+ *   recording in one async call; returns unified `findings[]`, `unchecked[]`,
+ *   and `suggestion` (`rewrite` and `edits`).
+ * - `extract` / `extractFile` — pull checkable statements (`statements[]` with
+ *   `{ statement, positions }`) out of text, a URL, or an uploaded file.
+ * - `check` — run a specific verifier (`fact`, `citation`, `math`, or `logic`)
+ *   on 1 to 20 statements and get back `findings[]`.
  *
  * ```ts
- * import { Lenz, type AssessClaim } from 'lenz-io';
+ * import { Lenz } from 'lenz-io';
  * const client = new Lenz(); // reads LENZ_API_KEY
  *
- * // 1. extract — pull verifiable claims out of text (free, 1000 calls a day)
- * const out = await client.extract({ text: llmOutput });
- * const claims = (out.claims ?? []).map((c) => c.claim);
- *
- * // 2. assess — a quick verdict per claim: up to 20 claims a call, one row per
- * //    claim in the same order. A row with status 'failed' has no verdict
- * //    (`failure` says why); a compound item lists the rest in more_claims.
- * const quick: AssessClaim[] = [];
- * for (let i = 0; i < claims.length; i += 20) {
- *   quick.push(...(await client.assess({ claims: claims.slice(i, i + 20) })).claims);
+ * // 1. Review a draft end-to-end (/review -> review.findings)
+ * const review = await client.reviewAndWait({ text: draft, maxChecks: 30, suggestEdits: true });
+ * for (const f of review.findings) {
+ *   if (f.is_issue) console.log(f.verifier, f.verdict, f.statement, f.suggestion?.rewrite);
  * }
  *
- * // 3. verify — deep-check the low-confidence rows (~90s, paid, 20 a call)
- * const doubtful = quick
- *   .filter((c) => c.status !== 'failed' && c.confidence === 'low' && c.claim)
- *   .map((c) => ({ claim: c.claim! }))
- *   .slice(0, 20);
- * const results = doubtful.length ? await client.verifyBatchAndWait({ claims: doubtful }) : [];
+ * // 2. Or compose /extract + /check in your own pipeline
+ * const extracted = await client.extract({ text: draft, locate: true });
+ * const check = await client.checkAndWait({
+ *   verifier: 'fact',
+ *   items: (extracted.statements ?? []).slice(0, 20),
+ *   suggestRewrite: true,
+ * });
  * ```
  *
- * See https://lenz.io/api/v1/docs/ for the full API reference.
+ * Legacy endpoints (`assess`, `verify`, `verifyBatch`, `citecheck`) remain
+ * supported for backward compatibility. See https://lenz.io/api/v1/docs/ for
+ * the full API reference.
  */
 
 export { API_VERSION, DEFAULT_BASE_URL, Lenz } from "./client.js";

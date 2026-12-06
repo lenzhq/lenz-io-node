@@ -259,33 +259,21 @@ export class LenzQuotaExceededError extends LenzError {
   /** For a batch call, how many units were asked for. */
   requested: number | null = null;
   /**
-   * Credits left in the account's pool, or `null` if unreported.
+   * Checks left in the account's balance, or `null` if unreported.
    *
-   * The same rejection as {@link remaining}, in pool units instead of the
-   * capability's own: together with {@link cost} it separates "you hold 4
-   * credits and this verification costs 10" from "you hold nothing". Server
-   * field `credits_remaining`.
+   * Together with {@link cost} it separates "you hold 2 checks and this batch
+   * needs 5" from "you hold nothing". Wire field `credits_remaining`.
    *
    * Deliberately NOT named `creditsRemaining` — that name is the deprecated
-   * alias of {@link remaining} and reports verifications/asks/assesses, not
-   * credits. Reusing it would change the unit under existing callers.
+   * alias of {@link remaining}.
    */
   creditBalance: number | null = null;
   /**
-   * Credits the rejected call would have taken, or `null` if unreported.
+   * Checks the rejected call would have taken, or `null` if unreported.
    *
-   * Scales with a batch: five verifications at 10 credits each reports 50.
-   * Server field `cost`.
-   *
-   * **Depth-aware, not a fixed multiple.** A rejected `depth: "low"` verify
-   * reports 5 (half a standard one), and a rejected batch that mixes depths
-   * reports its real summed total — three standard plus two low is 40, which
-   * is neither `5 * 10` nor `5 * 5`. Read this field rather than multiplying
-   * {@link requested} by a price you assumed.
-   *
-   * The charge follows the depth **requested**, not the one served: a `low`
-   * request is priced at `low` even when the server could have answered it
-   * from a cached `standard` verdict.
+   * Scales with a batch: five items at 1 check each reports 5. Wire field
+   * `cost`. Read this field directly rather than multiplying {@link requested}
+   * by an assumed price.
    */
   cost: number | null = null;
 

@@ -1,18 +1,16 @@
 /**
- * Async submit + poll — get a verification result without webhooks.
+ * Async submit + poll — get a result without webhooks.
  *
  *   export LENZ_API_KEY=lenz_...
  *   npx tsx examples/core/async-poll.ts
  *
- * `verify()` returns immediately with a task_id; the pipeline runs async
- * (~90s for a cold claim). `wait()` blocks on that task until it lands —
- * the polling counterpart to a webhook. Use this in scripts and
- * request/response handlers where awaiting is fine; use webhooks for
- * production async flows.
+ * For new integrations, prefer `client.check({ items, wait: false })` +
+ * `client.getCheck(checkId)` (or `client.checkAndWait`) and `client.review` +
+ * `client.getReview(reviewId)` (or `client.reviewAndWait`).
  *
- * For full control you can drive the loop yourself with
- * `client.getStatus(taskId)` (a single non-blocking poll) — `wait()` just
- * does that loop for you with sensible backoff.
+ * On legacy `/verify`, `verify()` returns a `task_id` immediately and `wait()`
+ * polls `getStatus(taskId)` with backoff until the run terminates. Use
+ * webhooks for production async workflows.
  */
 
 import { Lenz } from "lenz-io";
@@ -20,12 +18,12 @@ import { Lenz } from "lenz-io";
 async function main(): Promise<void> {
   const client = new Lenz();
 
-  // 1. Submit — returns a task_id immediately, pipeline runs async.
+  // 1. Submit — returns a task_id immediately while the pipeline runs async.
   const task = await client.verify({ claim: "Sharks don't get cancer" });
   console.log(`Submitted: ${task.task_id}`);
 
   // 2. Block on the task until it terminates. Accepts the TaskAccepted
-  //    object directly, or you could pass task.task_id.
+  //    object directly, or task.task_id.
   const verification = await client.wait(task, { timeoutMs: 180_000 });
 
   console.log(`Verdict: ${verification.verdict} (lenz_score ${verification.lenz_score})`);

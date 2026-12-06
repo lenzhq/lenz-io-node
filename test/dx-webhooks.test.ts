@@ -219,7 +219,12 @@ describe("N2: isEvent narrows only when the narrowed type's members are there", 
       } else if (isEvent(event, "verification.failed")) {
         seen += event.failure?.retryable ? 1 : 0;
       } else if (isEvent(event, "review.completed")) {
+        for (const f of event.review.findings ?? []) if (f.is_issue) seen += 1;
         for (const i of event.review.issues) seen += i.claim ? 1 : 0;
+      } else if (isEvent(event, "check.completed")) {
+        for (const f of event.check.findings) if (f.is_issue) seen += 1;
+      } else if (isEvent(event, "certificate.timestamped")) {
+        seen += event.coverage.certificate_id ? 1 : 0;
       } else if (isEvent(event, "citecheck.completed")) {
         seen += event.citecheck.citation_issues.length;
       }

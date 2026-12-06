@@ -1,15 +1,20 @@
 /**
- * Check a draft's citations: does each source it cites say what the draft
- * says it does?
+ * Check citations against their sources: does each URL, DOI, or legal citation
+ * exist and support what the statement says?
  *
  *   export LENZ_API_KEY=lenz_...
  *   npx tsx examples/core/citecheck.ts
  *
- * Credits: 1 per citation checked. A citation that could not be checked is
- * not charged.
+ * Prefer `checkAndWait({ verifier: "citation", items })` for statement–source
+ * pairs, or `reviewAndWait({ text })` to check citations alongside facts, math,
+ * and logic in a whole draft. (Legacy `citecheckAndWait` remains available for
+ * existing `/api/v1/citecheck` callers.)
+ *
+ * Pricing: 1 check per citation checked; unreadable or cached citations cost 0
+ * checks.
  */
 
-import { CitecheckFailedError, CitecheckTimeoutError, Lenz } from "lenz-io";
+import { CheckFailedError, CheckTimeoutError, Lenz } from "lenz-io";
 
 const draft = `
 Water boils at 100 degrees Celsius at sea level
@@ -20,22 +25,10 @@ temperature inside a living cell (doi:10.1038/nature12373).
 async function main(): Promise<void> {
   const client = new Lenz();
   try {
-    // A draft: its links and DOIs are read from the text.
-    const check = await client.citecheckAndWait({ text: draft, maxCitations: 10 });
-    console.log(`Outcome: ${check.outcome}`); // clean | issues_found | incomplete | unchecked
-    for (const c of check.citation_issues) {
-      console.log(`- ${c.finding}: ${c.cited_url ?? c.doi} for "${c.statement}"`);
-    }
-    for (const f of check.citation_failures) {
-      console.log(`  Not checked: ${f.cited_url ?? f.doi}`);
-    }
-    if (check.more_citations?.length) {
-      console.log(`${check.more_citations.length} more citation(s) found but not checked`);
-    }
-
-    // Or the statement-source pairs yourself: each is checked as it is.
-    const pairs = await client.citecheckAndWait({
-      pairs: [
+    // 1. Structured statement–source pairs (`url`, `doi`, or legal `cite`).
+    const checked = await client.checkAndWait({
+      verifier: "citation",
+      items: [
         {
           statement: "Water boils at 100 degrees Celsius at sea level.",
           url: "https://en.wikipedia.org/wiki/Boiling_point",
@@ -47,12 +40,32 @@ async function main(): Promise<void> {
         },
       ],
     });
-    console.log(`Pairs outcome: ${pairs.outcome}`);
+
+    console.log(`Pairs outcome: ${checked.outcome}`); // clean | issues_found | incomplete | unchecked
+    for (const f of checked.findings) {
+      const target = f.citation?.cited.url ?? f.citation?.cited.doi ?? f.citation?.cited.reference;
+      if (f.status === "failed") {
+        console.log(`  Not checked: ${target} (${f.failure?.code})`);
+      } else if (f.is_issue) {
+        console.log(`- ${f.verdict}: ${target} for "${f.statement}"`);
+        if (f.rationale) console.log(`  ${f.rationale}`);
+      } else {
+        console.log(`  ${f.verdict}: ${target}`);
+      }
+    }
+
+    // 2. Whole draft: `reviewAndWait` reads inline links, DOIs, and reference
+    //    lists directly from the text.
+    const review = await client.reviewAndWait({ text: draft, maxChecks: 20 });
+    const citationIssues = review.findings.filter((f) => f.verifier === "citation" && f.is_issue);
+    console.log(
+      `Draft review outcome: ${review.outcome} (${citationIssues.length} citation issue(s))`,
+    );
   } catch (exc) {
-    if (exc instanceof CitecheckTimeoutError) {
-      console.log(`Still running; read it later with client.getCitecheck("${exc.citecheckId}")`);
-    } else if (exc instanceof CitecheckFailedError) {
-      console.log(`Check failed: ${exc.citecheck.failure?.code} (${exc.hint})`);
+    if (exc instanceof CheckTimeoutError) {
+      console.log(`Still running; read it later with client.getCheck("${exc.checkId}")`);
+    } else if (exc instanceof CheckFailedError) {
+      console.log(`Check failed: ${exc.check.failure?.code} (${exc.fix})`);
     } else {
       throw exc;
     }

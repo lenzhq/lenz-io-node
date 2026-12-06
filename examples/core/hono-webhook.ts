@@ -1,11 +1,11 @@
 /**
  * Receive Lenz webhook events in a Hono app: Cloudflare Workers, Deno, Bun,
- * Vercel and Node.
+ * Vercel, and Node.
  *
  *   npm install hono lenz-io
  *   npx wrangler secret put LENZ_WEBHOOK_SECRET   # on Workers
  *
- * `unwrap` takes the standard `Request` (`c.req.raw`), reads the raw body once
+ * `unwrap` takes the standard `Request` (`c.req.raw`), reads the raw body once,
  * and verifies X-Lenz-Signature with WebCrypto, so it runs where Node's
  * `crypto` does not exist. Do not call `c.req.json()` or `c.req.text()` before
  * it: the signature covers the exact bytes sent.
@@ -33,7 +33,17 @@ app.post("/webhook", async (c) => {
     throw exc;
   }
 
-  if (isEvent(event, "verification.completed")) {
+  if (isEvent(event, "review.completed")) {
+    const issues = event.review.findings
+      ? event.review.findings.filter((f) => f.is_issue).length
+      : event.review.issues.length;
+    console.log(`Review ${event.reviewId}: ${issues} issue(s)`);
+  } else if (isEvent(event, "check.completed")) {
+    const issues = event.check.findings.filter((f) => f.is_issue).length;
+    console.log(`Check ${event.checkId}: ${issues} issue(s)`);
+  } else if (isEvent(event, "certificate.timestamped")) {
+    console.log(`Certificate timestamped: ${event.coverage.certificate_id}`);
+  } else if (isEvent(event, "verification.completed")) {
     console.log(`Completed: ${event.verificationId} -> ${event.verification.result.verdict}`);
   } else if (isEvent(event, "verification.failed")) {
     console.warn(`Verification failed: ${event.taskId} (${event.failure?.code})`);

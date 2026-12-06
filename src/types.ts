@@ -65,6 +65,7 @@ export interface Source extends RawBody {
  */
 export interface Evidence extends Source {}
 
+/** Legacy pro/con debate entry retained only for historical verification records (adversarial debate is retired). */
 export interface DebateSide extends RawBody {
   role?: string;
   argument?: string;
@@ -306,13 +307,14 @@ export type CoverageStatus = "covered" | "uncovered" | "pending_timestamp";
 
 /**
  * Closed set of `coverage.reasons` values — why a verdict is NOT covered.
- * Deliberately smaller than the internal gate's vocabulary: `plan` and
- * `depth` are actionable, `account` means the account turned certificates off
+ * Deliberately smaller than the internal gate's vocabulary: `plan` is
+ * actionable, `account` means the account turned certificates off
  * (a verification that already carries one keeps it), `verdict` is a product
- * rule you design around,
+ * rule you design around, `depth` is kept in the wire enum for historical
+ * records (completed fact checks can qualify regardless of execution path),
  * `quality` covers everything you can neither act on nor define, and
  * `withdrawn` / `issue_failed` are statements about Lenz rather than about
- * your claim.
+ * your statement.
  */
 export type CoverageReason =
   | "plan"
@@ -760,10 +762,11 @@ export interface BatchAccepted extends RawBody, ResponseMeta {
 /**
  * Where a running verification has got to. Advisory — never results.
  *
- * `step` is one of `starting` / `framing` / `research` / `debate` /
- * `adjudication` / `conclusion`. It is typed `string`, not a union: an SDK
- * that hard-rejects a stage the server adds later is worse than one that
- * passes it through.
+ * `step` is one of `starting` / `framing` / `research` / `adjudication`
+ * (the wire step name for Panel Review) / `conclusion` across the four-stage
+ * pipeline (historical records may also report `debate`). It is typed
+ * `string`, not a union: an SDK that hard-rejects a stage the server adds
+ * later is worse than one that passes it through.
  *
  * `index` is the 1-based stage position (0 while `starting`) out of `total`;
  * read `total` off the response rather than hard-coding it. It is stage
@@ -945,16 +948,15 @@ export interface BatchItemResult {
  * exceed nothing — read `remaining` when you want "can I make this call".
  *
  * Convert to calls with {@link Usage.costs}: `remaining / costs.verify` is
- * how many verifications the balance still buys — or the `depth` prices in
- * that price, for a `depth: "low"` check. The per-capability blocks on
- * {@link Usage} do that division for you, except for the depth prices, which are
- * price with no block of its own.
+ * how many calls that capability still buys (1 check per action across current
+ * capabilities). The legacy per-capability blocks on {@link Usage} perform
+ * that division for existing callers.
  */
 export interface UsageCredits extends RawBody {
   total: number;
   used: number;
   remaining: number;
-  /** The non-expiring part of `remaining`: credits from grants and top-ups. */
+  /** The non-expiring part of `remaining`: checks from signup/invitation grants and top-ups. */
   extra: number;
   /**
    * @deprecated Old name of {@link UsageCredits.extra}, the same number; read
@@ -967,23 +969,18 @@ export interface UsageCredits extends RawBody {
 
 /**
  * One capability's share of the pool, projected into that capability's unit
- * (`verify` / `ask` / `assess`).
+ * (`verify` / `assess`, and historical `ask` when sent).
  *
- * These are **projections, not allowances**. Every billable capability draws
- * on the single balance in {@link Usage.credits}, at the weight in
- * {@link Usage.costs}; this block answers "how many `/verify` calls could I
- * still make if I spent everything on them". Spending on any capability moves
- * every block, and the division floors — a `verify` block at a weight of 10
- * ticks once per 10 credits spent anywhere.
+ * These are **projections, not separate allowances**. Every billable capability draws
+ * on the single check balance in {@link Usage.credits}, at the weight in
+ * {@link Usage.costs} (1 check per action on current plans); spending on any
+ * capability moves every projected block.
  *
  * - `quota_total` / `quota_remaining`: the pool's `total` / `remaining`
- *   divided by this capability's cost.
+ *   divided by this capability's cost, floored.
  * - `quota_used`: derived as `quota_total - quota_remaining`, so
- *   `used + remaining === total` always holds. It is therefore a ceiling —
- *   one `/assess` credit moves the verify block's `quota_used` from 0 to 1.
- * - `bonus`: {@link UsageCredits.extra} in this capability's unit. A user
- *   holding 5 extra credits sees `verify.bonus === 0` and `assess.bonus === 5`
- *   — 5 credits doesn't buy a verification.
+ *   `used + remaining === total` always holds.
+ * - `bonus`: {@link UsageCredits.extra} in this capability's unit.
  * - `remaining`: equals `quota_remaining` (it already spans both buckets).
  */
 export interface UsageCapacity extends RawBody {
@@ -997,14 +994,13 @@ export interface UsageCapacity extends RawBody {
    * Kept for existing callers.
    *
    * It never meant the pool — before the single pool existed it meant this
-   * capability's one-off top-up balance, which is exactly what `bonus` now
-   * reports.
+   * capability's one-off top-up balance, which is what `bonus` reports.
    */
   credits?: number;
   remaining: number;
 }
 
-/** Daily `/extract` usage — a per-day rate limit, not credit-based. */
+/** Daily `/extract` rate-limit counter (in addition to `costs.extract`). */
 export interface UsageExtract extends RawBody {
   calls_today: number;
   daily_limit: number;
@@ -1012,26 +1008,23 @@ export interface UsageExtract extends RawBody {
 }
 
 /**
- * Returned by `GET /me/usage` — the account's credit balance and what it buys.
+ * Returned by `GET /me/usage` — the account's check balance and per-action costs.
  *
- * `credits` is the balance and `costs` is the price list (credits per call,
- * keyed by capability name). The `verify` / `ask` / `assess` blocks are
- * projections of that one pool into each capability's unit — read whichever is
- * convenient, they all describe the same money.
+ * User-facing plans and billing count **checks** (1 action = 1 check); the JSON
+ * wire fields keep the `credits` and `costs` names for backward compatibility.
  *
  * ```ts
  * const u = await client.usage();
- * u.credits.remaining; // 5070 credits left
- * u.costs["verify"]; // 10 credits per verification
- * u.cost_options.verify?.depth?.low; // 5 — half price at depth: "low"
- * u.verify.remaining; // 507 verifications, the same balance divided
+ * u.credits.remaining; // 1185 checks left in the account's balance
+ * u.costs["verify"]; // 1 check per fact check
+ * u.costs["citation"]; // 1 check per checked citation
+ * u.costs["extract"]; // 1 check per uncached /extract call returning >= 1 statement
+ * u.extract.calls_today; // daily /extract counter (1,000/day cap)
  * ```
  *
- * `extract` is free at the pool (`costs.extract` is 0) and carries a
- * per-account daily fair-use cap instead; it rejects with 429, not 402.
- *
- * The depth prices are **prices, not capabilities** — there is deliberately
- * no `verify_low` block beside `verify`. See {@link Usage.cost_options}.
+ * Cached results within the account's verdict cache (24 hours default, 1 hour
+ * for time-sensitive statements) cost 0 checks, except when issuing a new
+ * warranty certificate.
  */
 export interface Usage extends RawBody, ResponseMeta {
   /**
@@ -1054,60 +1047,20 @@ export interface Usage extends RawBody, ResponseMeta {
    */
   quota_resets_at: string | null;
   /**
-   * The pool — the authoritative balance every capability spends from.
-   * Present since the 2026-08-29 credits release.
+   * The account's unified check balance (wire field name `credits`).
    */
   credits: UsageCredits;
   /**
-   * Credits per call, keyed by CAPABILITY name (`verify`, `assess`, `ask`
-   * (legacy), `extract`), at that capability's default price. Keys are the server's
-   * own, verbatim — never rewritten by the SDK — and a zero cost means the
-   * capability is free at the pool and bounded by a daily cap instead. New
-   * keys appear here without an SDK release.
-   *
-   * Capability names and nothing else. Prices that depend on a request
-   * parameter are in {@link Usage.cost_options}.
+   * Checks per action, keyed by capability name (`verify`, `assess`, `citation`,
+   * `extract`). Keys are the server's own, verbatim — never rewritten by the SDK.
+   * New keys appear here without an SDK release.
    */
   costs: Record<string, number>;
   /**
-   * Prices that depend on a request PARAMETER, nested capability → parameter
-   * → value:
-   *
-   * ```ts
-   * u.cost_options.verify?.depth; // { standard: 10, low: 5 }
-   * ```
-   *
-   * Read as "on `verify`, the `depth` parameter prices like this". `{}` on
-   * servers predating this field.
-   *
-   * Every capability here also appears in {@link Usage.costs} at its default
-   * price, so reading only `costs` is imprecise, never wrong.
-   *
-   * ```ts
-   * const low = u.cost_options.verify?.depth?.low ?? u.costs["verify"]!;
-   * const lowDepthLeft = Math.floor(u.credits.remaining / low);
-   * ```
-   *
-   * Every level is optional at the type level because every level is
-   * genuinely optional at runtime: a server predating this field sends
-   * `{}`, and the capability-default in `costs` is the correct fallback.
-   *
-   * ```ts
-   * ```
-   *
-   * Nested rather than flat so that a future request parameter adds a key
-   * under its capability instead of a new top-level entry — `costs` stays a
-   * list of capability names, safe to iterate.
-   *
-   * You are charged for the depth you **requested**, not the one served; a
-   * verdict served from the last hour's cache is free (except a `verify` that
-   * issues a new warranty certificate). The `depth` echoed on a completed
-   * verification is what the verdict was PRODUCED with, so it can read
-   * `standard` on a `low` request — the echo describes the evidence, the
-   * charge follows the request.
-   */
-  /**
-   * @deprecated Parameter-dependent prices (present only on legacy `2026-05-13` responses; `{}` on canonical `2026-10-11`).
+   * @deprecated Parameter-dependent prices (emitted only on legacy `2026-05-13`
+   * responses; omitted by `2026-10-11`, where `usage()` fills `{}` under the
+   * default `legacyAliases: true` and leaves it `undefined` at runtime under
+   * `legacyAliases: false` while keeping the 2.x/3.x TypeScript shape).
    */
   cost_options: Record<string, Record<string, Record<string, number>>>;
   /**
@@ -1148,24 +1101,23 @@ export interface VerifyInput {
   webhookUrl?: string;
   /**
    * "private" (default, owner-only) or "unlisted" (readable by
-   * verification_id and at the /c/ URL, but never listed in search).
+   * verification_id and at its `/workbench/<id>` report URL, never listed in search).
    * Omitted from the request body when unset — the server applies its "private" default.
    */
   visibility?: "private" | "unlisted";
   /**
-   * Output language (ISO 639-1). Omit for English (default). Supported:
-   * en, es, de, fr, it, pt, nl, sv, da, no, fi, bg. Or `"auto"`: the answer
-   * comes back in the language of the submitted text. A concrete code always
-   * wins. Omitted from the request body when empty so existing English
-   * callers keep byte-identical wire format.
+   * Output language (ISO 639-1). Omit for English (default). Supports 39
+   * language codes (including `en`, `es`, `de`, `fr`, `it`, `pt`, `nl`, `sv`,
+   * `da`, `no`, `fi`, `bg`, `sr`, `ko`, `pl`, `ru`, `uk`, `hi`, `ar`, and 20
+   * more), or `"auto"` so the answer comes back in the language of the
+   * submitted text. A concrete code always wins. Omitted from the request body
+   * when empty so existing English callers keep byte-identical wire format.
    */
   language?: string;
   /**
-   * "standard" (server default, 10 credits) or "low" (5 credits). "low"
-   * runs a shallower check — fewer sources, faster, same models. Omitted from the
-   * request body when unset. The completed `Verification.depth` echoes the
-   * depth the verdict was actually produced with, which can be "standard"
-   * for a "low" request served from cache.
+   * Legacy `/verify` depth: `"standard"` (server default) or `"low"` (fewer
+   * search queries); both cost 1 check. Omitted from the request body when
+   * unset. Note that `/check` is adaptive and does not accept `depth`.
    */
   depth?: "standard" | "low";
   /** Caller-supplied source documents. */
@@ -1624,7 +1576,7 @@ export type VerificationVerdict = VerdictLabel | "No Public Record";
 /** A confidence as read on a verification or an assess row (same as `ConfidenceBand`). */
 export type Confidence = ConfidenceBand;
 
-/** A check's depth: `"standard"` (10 credits) or `"low"` (5 credits, fewer sources). */
+/** Legacy `/verify` depth: `"standard"` or `"low"` (1 check either way; `"low"` runs fewer search queries). */
 export type Depth = "standard" | "low";
 
 /** Which verifier produced a {@link Finding}. */
@@ -2241,10 +2193,23 @@ export interface Suggestion extends RawBody {
   edits: SuggestedEditItem[];
 }
 
-/** Fact-verifier (`verifier === "fact"`) provenance details on a {@link Finding}. */
+/** Fact-verifier (`verifier === "fact"`) sources, report link, and warranty status on a {@link Finding}. */
 export interface FactFindingDetail extends RawBody {
+  /** Web sources examined for this statement. */
   sources: TraceSource[];
+  /** Address of the full report on lenz.io, or `null` when no full report was generated. */
   url: string | null;
+  /**
+   * Warranty state for YOUR account over this fact finding. Present for the
+   * account that owns the check or review on a completed fact finding;
+   * `null` or absent otherwise (another account reading a shared review, a
+   * failed finding, or a server that predates the field). Never set on
+   * `citation`, `math`, `visual` or `logic` findings.
+   *
+   * Same shape as {@link Verification.coverage}: `status` `"covered"` carries
+   * a `certificate_id`; `"uncovered"` lists `reasons`.
+   */
+  coverage?: Coverage | null;
 }
 
 /** What the draft cited on a citation {@link Finding}. */
@@ -2904,6 +2869,8 @@ export type CheckItemInput =
       reviewIndex?: number | null;
       /** Snake_case alias for `reviewIndex`. */
       review_index?: number | null;
+      /** With `reviewId` and `reviewIndex` on a citation item: optional disambiguating citation target. */
+      citation?: string | null;
       positions?: Position[] | null;
       context?: string | null;
       url?: string | null;
@@ -2926,7 +2893,7 @@ export type CheckItemInput =
 
 /** Options for `client.check(options)` (`POST /api/v1/check`). */
 export interface CheckOptions extends RequestOptions {
-  /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, `"visual"`, or `"logic"`). Defaults to `"fact"`. */
+  /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, or `"logic"`; `"visual"` is part of {@link VerifierKind} for `reviewFile` findings and is rejected on standalone `/check`). Defaults to `"fact"`. */
   verifier?: VerifierKind;
   /**
    * Optional `review_id` of an existing `/review` owned by the caller.

@@ -2,18 +2,18 @@
  * Public Lenz client — the ergonomic top-level surface.
  *
  * Multi-language SDK convention (39 languages):
- * - Request methods (verify, assess, extract, …) take
- *   `language?: string`. Omit the field (or pass empty string) for
+ * - Request methods (`review`, `extract`, `check`, and legacy `verify` / `assess`)
+ *   take `language?: string`. Omit the field (or pass empty string) for
  *   English (default) — the SDK then omits the key from the request
  *   body, preserving byte-identical wire format for existing English
  *   callers. Set `language: "es"` (or any of the 39 supported codes)
- *   to receive prose fields in that language. `assess`, `verify`,
- *   `verifyAndWait`, `review`, `reviewAndWait` and `extract` also take
- *   `language: "auto"`: the answer comes back in the language of the submitted
- *   text (for a review, one language for the whole draft; for `extract`,
- *   the claims are written in it). `verifyBatch` and `citecheck` do not take `"auto"`.
- * - Response shapes (Verification, VerificationListItem, AssessClaim)
- *   expose `language?: string` populated by the server. Verdict /
+ *   to receive prose fields in that language. `review`, `reviewAndWait`,
+ *   `extract`, `check`, `checkAndWait`, `assess`, `verify`, and `verifyAndWait`
+ *   also take `language: "auto"`: the answer comes back in the language of the
+ *   submitted text (for a review, one language for the whole draft; for `extract`,
+ *   the statements are written in it). `verifyBatch` and `citecheck` do not take `"auto"`.
+ * - Response shapes (`ReviewFull`, `CheckResult`, `ExtractedClaims`, `Verification`)
+ *   expose `language` populated by the server. Verdict and
  *   status enums stay English regardless of language; only
  *   free-form prose follows the request.
  * - Mixing the two (e.g. `language: "en"` on a request) would send
@@ -21,36 +21,32 @@
  *   byte-identical English path. The omit-when-empty convention exists
  *   precisely to avoid that.
  *
- * Five API calls: `extract`, `assess` and `verify` form a research-depth
- * ladder (find claims, judge them fast, prove them deep); `review` runs
- * it on a whole draft and `citecheck` checks a draft's citations on their own.
+ * Three primary API surfaces: `review` checks a whole draft across five
+ * verifiers (`fact`, `citation`, `math`, `visual`, `logic`) and returns
+ * unified `findings[]` with `suggestion` (`rewrite` and `edits`); `extract`
+ * (`statements[]`) and `check` (`findings[]`) are its composable parts for
+ * custom pipelines. Legacy `assess`, `verify`, `verifyBatch`, and `citecheck`
+ * remain supported for backward compatibility.
  *
  * ```ts
- * import { Lenz, type AssessClaim } from 'lenz-io';
+ * import { Lenz } from 'lenz-io';
  * const client = new Lenz(); // reads LENZ_API_KEY
  *
- * // 1. extract — pull verifiable claims out of text (free, 1000 calls a day)
- * const out = await client.extract({ text: llmOutput });
- * const claims = (out.claims ?? []).map((c) => c.claim);
- *
- * // 2. assess — a quick verdict per claim: up to 20 claims a call, one row per
- * //    claim in the same order. A row with status 'failed' has no verdict
- * //    (`failure` says why); a compound item lists the rest in more_claims.
- * const quick: AssessClaim[] = [];
- * for (let i = 0; i < claims.length; i += 20) {
- *   quick.push(...(await client.assess({ claims: claims.slice(i, i + 20) })).claims);
+ * // 1. Review a whole draft (/review -> review.findings)
+ * const review = await client.reviewAndWait({ text: draft, maxChecks: 30, suggestEdits: true });
+ * for (const f of review.findings) {
+ *   if (f.is_issue) console.log(f.verifier, f.verdict, f.statement, f.suggestion?.rewrite);
  * }
  *
- * // 3. verify — deep-check the low-confidence rows (~90s, paid, 20 a call)
- * const doubtful = quick
- *   .filter((c) => c.status !== 'failed' && c.confidence === 'low' && c.claim)
- *   .map((c) => ({ claim: c.claim! }))
- *   .slice(0, 20);
- * const results = doubtful.length ? await client.verifyBatchAndWait({ claims: doubtful }) : [];
+ * // 2. Extract checkable statements (/extract -> out.statements)
+ * const out = await client.extract({ text: draft, locate: true });
  *
- * // Async verify: submit, then wait (or receive the webhook)
- * const task = await client.verify({ claim: '...' }); // returns task_id
- * const v = await client.wait(task); // block until it lands
+ * // 3. Run a verifier on up to 20 statements (/check -> check.findings)
+ * const checked = await client.checkAndWait({
+ *   verifier: 'fact',
+ *   items: (out.statements ?? []).slice(0, 20),
+ *   suggestRewrite: true,
+ * });
  * ```
  */
 
@@ -3121,26 +3117,24 @@ export class Lenz {
   }
 
   /**
-   * Pull the verifiable claims out of any text, or out of a public web page,
-   * Google Doc, direct PDF URL (.pdf and arxiv.org/pdf/<id>), YouTube video, direct image (.png, .jpg, .webp), or direct audio (.mp3, .m4a, .wav, .ogg, .webm) given its URL. Sync, free, capped at 1000
-   * calls/account/day (shared across your API keys).
+   * Pull checkable statements (`statements[]`) out of any text, or out of a public web page,
+   * Google Doc, direct PDF URL (.pdf and arxiv.org/pdf/<id>), YouTube video, direct image (.png, .jpg, .webp), or direct audio (.mp3, .m4a, .wav, .ogg, .webm) given its URL. Sync; costs 1 check per uncached call returning at least one statement (0 checks when nothing is found or served from cache), capped at 1,000 calls/account/day (shared across your API keys).
    *
-   * Pass `focus` to narrow the result to the claims you care about, e.g.
-   * `"market size and competitors"`. A focus can only SELECT from the claims
+   * Pass `focus` to narrow the result to the statements you care about, e.g.
+   * `"market size and competitors"`. A focus can only SELECT from the statements
    * the extractor found — see {@link ExtractInput.focus}.
    *
-   * Pass `locate: true` to keep only the claims traced back to the text,
-   * with where the text makes each one in `locations` (code-point offsets —
+   * Pass `locate: true` to keep only the statements traced back to the text,
+   * with where the text makes each one in `statements[i].positions` (code-point offsets —
    * see {@link Position}).
    *
-   * `status` is `"ready"`, `"not_a_claim"` (no verifiable claim in the text
-   * at all), or `"no_match"` (claims were found, none fell within `focus`).
+   * `status` is `"ready"`, `"not_a_claim"` (`"no_checkable_claim"` with `legacyAliases: false`),
+   * or `"no_match"` (statements were found, none fell within `focus`).
    *
-   * The claims are written in English unless you pass `language`: a code such
-   * as `"de"`, or `"auto"` to write them in the language of the text (of the
+   * Statements are written in English unless you pass `language`: any of the 39
+   * supported codes such as `"de"`, or `"auto"` to write them in the language of the text (of the
    * fetched page when `text` is a single URL). The result's `language` is the
-   * code they were written in; pass it on to `assess` or `verify` to keep a
-   * chain in one language.
+   * code they were written in; pass it on to `check` to keep a chain in one language.
    *
    * When `text` is one URL and the page behind it cannot be read, the call
    * throws a {@link LenzValidationError} (HTTP 422) with `code`
@@ -3185,15 +3179,15 @@ export class Lenz {
   }
 
   /**
-   * Pull the verifiable claims out of a Word (.docx), PDF (.pdf),
-   * image (.png, .jpg, .webp), or audio (.mp3, .m4a, .wav, .ogg, .webm) file (up to 10 MB). Sync, free, capped at 1000 calls/account/day.
+   * Pull checkable statements (`statements[]`) out of a Word (.docx), PDF (.pdf),
+   * image (.png, .jpg, .webp), or audio (.mp3, .m4a, .wav, .ogg, .webm) file (up to 10 MB). Sync; costs 1 check per uncached call returning at least one statement (0 checks when nothing is found or served from cache), capped at 1,000 calls/account/day (20 file uploads/hour).
    *
-   * Pass `focus` to narrow the result to the claims you care about, e.g.
-   * `"market size and competitors"`. A focus can only SELECT from the claims
+   * Pass `focus` to narrow the result to the statements you care about, e.g.
+   * `"market size and competitors"`. A focus can only SELECT from the statements
    * the extractor found — see {@link ExtractFileOptions.focus}.
    *
-   * Pass `locate: true` to keep only the claims traced back to the document,
-   * with where the document makes each one in `locations` (`positions[i].text`
+   * Pass `locate: true` to keep only the statements traced back to the document,
+   * with where the document makes each one in `statements[i].positions` (`positions[i].text`
    * carries the passage; `start` and `end` are `null`).
    */
   async extractFile(
@@ -3249,40 +3243,22 @@ export class Lenz {
   }
 
   /**
-   * Fast 3-model panel verdict. Sync, ~15s for one claim. Two forms:
+   * Legacy multi-model consensus triage (`POST /api/v1/assess`; prefer `check` / `checkAndWait` with `verifier: "fact"` for new integrations). Sync. Two forms:
    *
    * - `assess({ claim })` — one text; returns one entry per claim found in
-   *   it (up to 20, 1 credit each), and the claims past those in
-   *   `more_claims`, unchecked and free.
-   * - `assess({ claims })` — up to 20 claims in one call (~15s); returns
-   *   exactly one entry per item, in the order sent. This is the step after
-   *   `extract` in the ladder. A row with `status === "failed"` has no
-   *   verdict, a `failure` saying why (`code`, `hint`) and is free; a
+   *   it (up to 20, 1 check each), and the claims past those in
+   *   `more_claims`, unchecked (0 checks).
+   * - `assess({ claims })` — up to 20 claims in one call; returns
+   *   exactly one entry per item, in the order sent. A row with `status === "failed"` has no
+   *   verdict, a `failure` saying why (`code`, `hint`) and is not charged; a
    *   compound item is assessed on its main claim and lists the rest in
    *   `more_claims`.
    *
-   * ```ts
-   * const out = await client.extract({ text: llmOutput });
-   * const claims = (out.claims ?? []).map((c) => c.claim);
-   * const quick: AssessClaim[] = []; // one row per claim, same order, 20 claims a call
-   * for (let i = 0; i < claims.length; i += 20) {
-   *   quick.push(...(await client.assess({ claims: claims.slice(i, i + 20) })).claims);
-   * }
-   * // verifyBatchAndWait takes up to 20 claims a call: the first 20 here
-   * const doubtful = quick
-   *   .filter((c) => c.status !== "failed" && c.confidence === "low" && c.claim)
-   *   .map((c) => ({ claim: c.claim! }))
-   *   .slice(0, 20);
-   * const results = doubtful.length ? await client.verifyBatchAndWait({ claims: doubtful }) : [];
-   * ```
-   *
    * The two forms are mutually exclusive — giving `claims` together with a
    * non-empty `claim` / `text` throws `LenzValidationError` before any
-   * request is made. For deeper analysis (citations, full audit trail),
-   * escalate low-confidence rows to `verifyBatchAndWait`; the endpoints
-   * share a result cache server-side.
+   * request is made.
    *
-   * Pass `language: "es"` (or any of the 13 supported codes) to receive
+   * Pass `language: "es"` (or any of the 39 supported codes) to receive
    * the claim text in that language. Verdict labels stay English. Pass
    * `language: "auto"` to receive the answer in the language of the
    * submitted text; with a `claims` list, one language is chosen for the
@@ -3291,7 +3267,7 @@ export class Lenz {
    *
    * Pass `suggestRewrite: true` to also get `suggested_rewrite` on each row
    * the check found `"False"` or `"Mostly False"` with high confidence: the
-   * claim with its wrong part corrected. No extra credit; not itself
+   * claim with its wrong part corrected. No extra check; not itself
    * verified.
    */
   async assess(input: AssessInput, options?: RequestOptions): Promise<Result<AssessResponse>> {
@@ -3549,16 +3525,18 @@ export class Lenz {
   // ── Review: the whole recipe in one call ──
 
   /**
-   * Start a review of a draft (text or one public http(s) URL to a web page,
-   * Google Doc, direct PDF URL (.pdf and arxiv.org/pdf/<id>), YouTube video, direct image (.png, .jpg, .webp), or direct audio (.mp3, .m4a, .wav, .ogg, .webm)): Lenz reads its claims, gives each a
-   * quick verdict, and deep-checks the ones that look wrong or uncertain.
+   * Start a review of a draft (text up to 150,000 characters, or one public http(s) URL to a web page,
+   * Google Doc, direct PDF URL (.pdf and arxiv.org/pdf/<id>), YouTube video, direct image (.png, .jpg, .webp), or direct audio (.mp3, .m4a, .wav, .ogg, .webm)): Lenz extracts statements and citations,
+   * runs the applicable verifiers (`fact`, `citation`, `math`, `logic`), and returns unified `findings[]`,
+   * `unchecked[]`, and `suggestion` (`rewrite` and `edits`).
    * Returns the receipt at once; read the review with `getReview`, wait with
    * `reviewAndWait`, or receive `review.completed` at your webhook.
    *
-   * The flat options are sent as the request's `escalate` policy, and only
-   * the ones you set: an omitted option takes the server's default. It
-   * spends what the calls it makes spend: 1 credit per claim assessed, and
-   * 10 per deep check.
+   * Pass `maxChecks` (0–100, default 30) to cap total checks across verifiers, and
+   * `suggestEdits: true` to compute minimal span replacements (`finding.suggestion.edits`).
+   * Each fact statement costs 1 check (fuller fact investigations inside `/review` carry 0 extra charge),
+   * each checked citation costs 1 check, and internal `math` / `visual` / `logic` verifiers cost 0 checks
+   * when clean and 1 check when an issue is surfaced.
    *
    * A resend with the same `idempotencyKey` within 24 hours returns the same
    * review; a new key is a new review.
