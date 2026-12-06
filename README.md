@@ -387,7 +387,7 @@ throws the local argument error (`LenzValidationError`) naming both before anyth
 - **`client.extract({ text, focus, locate, language })`** → `ExtractedClaims` (`statements[]`). Costs 1 check per uncached call returning ≥1 statement (0 checks when empty or cached), capped at 1,000 calls/account/day. `text` can be prose or a single public `http(s)` URL (web page, Google Doc, direct PDF URL, YouTube video, direct image, or direct audio). Waits up to 150s per attempt by default — see [Steering extract](#steering-extract).
 - **`client.extractFile(file, options)`** → `ExtractedClaims` (`statements[]`). Same check pricing and 1,000/day cap (20 uploads/hour). Upload `.docx`, `.pdf` (optional `startPage` / `endPage`), `.png`, `.jpg`, `.webp`, `.mp3`, `.m4a`, `.wav`, `.ogg`, or `.webm` up to 10 MB.
 - **`client.check({ verifier, items, context, excludeSources, reviewId, ... })`** / **`client.checkAndWait(...)`** → `CheckResult` (`findings[]`). Run `fact`, `citation`, `math`, or `logic` on 1 to 20 items (`200` when synchronous, `202` queued when async). Read or stop async checks with **`client.getCheck(checkId)`** and **`client.cancelCheck(checkId)`**.
-- **`client.usage()`** → `Usage`. Your check balance (`credits.remaining`, `credits.extra`, `credits.resets_at`), per-action check prices (`costs` — 1 check per action across `verify`, `assess`, `citation`, and `extract`), daily `extract` counter (`extract.calls_today`, `extract.daily_limit`), and `has_webhook_secret`. (Wire keys keep the `credits` name; `cost_options` is legacy `2026-05-13` only.) See [Checks](#checks).
+- **`client.usage()`** → `Usage`. Your check balance (`credits.remaining`, `credits.extra`, `credits.resets_at`), per-action check prices (`costs`: 1 check per action across `verify`, `assess`, `citation`, `math`, `visual`, `logic`, and `extract`), daily `extract` counter (`extract.calls_today`, `extract.daily_limit`), and `has_webhook_secret`. (Wire keys keep the `credits` name; `cost_options` is legacy `2026-05-13` only.) See [Checks](#checks).
 - **Legacy methods (supported for backward compatibility):** `client.assess(...)`, `client.verify(...)`, `client.verifyAndWait(...)`, `client.wait(task)`, `client.verifyBatch(...)`, `client.verifyBatchAndWait(...)`, `client.select(taskId, ...)`, `client.getStatus(taskId)`, `client.cancel(taskId)`, `client.verifications.{list,listAll,get,getCertificate,delete}(...)`, `client.citecheck(...)`, `client.citecheckAndWait(...)`, `client.getCitecheck(citecheckId)`, and `client.cancelCitecheck(citecheckId)`. All API submissions default to `private` visibility (`unlisted` shares by link); verdict caches are strictly scoped per account.
 
 ## Polling without webhooks
@@ -798,13 +798,14 @@ for checking LLM output in batches.
 
 Every Lenz plan draws from a single check balance (**1 action = 1 check**). Note that JSON wire fields (`credits.charged`, `usage.credits`, `usage.costs`, `err.creditBalance`) retain the `credits` key names for backward compatibility:
 
-| Action / Verifier                                                    | Checks                                                                                                                                                                                                   |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fact` (`check`, `review` fact statements, legacy `verify`/`assess`) | **1 check** per statement (full four-stage escalations inside `review` and `check` cost **0 extra checks**)                                                                                              |
-| `citation` (`check`, `review` citations, legacy `citecheck`)         | **1 check** per checked citation (unreadable/unchecked sources and cached judgments cost **0 checks**)                                                                                                   |
-| `math`, `visual`, `logic` (`check`, `review` / `reviewFile`)         | **0 checks** when clean (pass silently); **1 check** only when an issue (`is_issue: true`) is surfaced                                                                                                   |
-| `extract` / `extractFile` (standalone)                               | **1 check** per uncached call returning ≥1 statement (**0 checks** when 0 statements are found or cached; bounded by 1,000 calls/account/day; extraction inside `review` has no separate extraction fee) |
-| Per-account cache hit (`24h` default, `1h` time-sensitive)           | **0 checks** (except when minting a new warranty certificate on an eligible business plan)                                                                                                               |
+| Action / Verifier                                                                     | Checks                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fact` (`check` / `checkAndWait`, `review` fact statements, legacy `verify`/`assess`) | **1 check** per statement, whether or not an issue is found (full four-stage escalations inside `review` and `check` cost **0 extra checks**; failed rows cost **0 checks**)                               |
+| `citation` (`check` / `checkAndWait`, `review` citations, legacy `citecheck`)         | **1 check** per checked citation, whether or not an issue is found (unreadable/unchecked sources, cached judgments and failed rows cost **0 checks**)                                                      |
+| `math`, `logic` (standalone `check` / `checkAndWait`)                                 | **1 check** per item, whether or not an issue is found (failed rows cost **0 checks**)                                                                                                                     |
+| `math`, `visual`, `logic` (inside `review` / `reviewFile`)                            | **0 checks** when clean (pass silently, no finding emitted); **1 check** per surfaced issue (`is_issue: true`). `visual` runs on figures in uploaded `.docx` / `.pdf` files; standalone `check` rejects it |
+| `extract` / `extractFile` (standalone)                                                | **1 check** per uncached call returning ≥1 statement (**0 checks** when 0 statements are found or cached; bounded by 1,000 calls/account/day; extraction inside `review` has no separate extraction fee)   |
+| Per-account cache hit (`24h` default, `1h` time-sensitive)                            | **0 checks** (except when minting a new warranty certificate on an eligible business plan)                                                                                                                 |
 
 ```ts
 const u = await client.usage();
@@ -815,6 +816,7 @@ u.credits.resets_at; // when the monthly allowance refills, or null
 
 u.costs["verify"]; // 1 check per fact check
 u.costs["citation"]; // 1 check per checked citation
+u.costs["math"]; // 1 check per standalone /check item; inside /review, 1 per surfaced issue
 u.costs["extract"]; // 1 check per uncached /extract returning >= 1 statement
 
 u.extract.calls_today; // daily /extract call counter

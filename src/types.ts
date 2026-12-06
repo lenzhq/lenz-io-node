@@ -1019,6 +1019,7 @@ export interface UsageExtract extends RawBody {
  * u.credits.remaining; // 1185 checks left in the account's balance
  * u.costs["verify"]; // 1 check per fact check
  * u.costs["citation"]; // 1 check per checked citation
+ * u.costs["math"]; // 1 check per standalone /check item; inside /review, 1 per surfaced issue
  * u.costs["extract"]; // 1 check per uncached /extract call returning >= 1 statement
  * u.extract.calls_today; // daily /extract counter (1,000/day cap)
  * ```
@@ -1053,8 +1054,8 @@ export interface Usage extends RawBody, ResponseMeta {
   credits: UsageCredits;
   /**
    * Checks per action, keyed by capability name (`verify`, `assess`, `citation`,
-   * `extract`). Keys are the server's own, verbatim — never rewritten by the SDK.
-   * New keys appear here without an SDK release.
+   * `math`, `visual`, `logic`, `extract`). Keys are the server's own, verbatim —
+   * never rewritten by the SDK. New keys appear here without an SDK release.
    */
   costs: Record<string, number>;
   /**
