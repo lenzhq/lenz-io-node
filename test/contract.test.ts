@@ -822,6 +822,51 @@ describe("contract", () => {
     }
   });
 
+  it("walks CheckResult -> Finding -> FactFindingDetail -> Coverage cleanly and rejects unknown nested keys", () => {
+    const checkCovered = {
+      check_id: "chk_cov",
+      verifier: "fact",
+      status: "completed",
+      outcome: "clean",
+      created_at: "2026-12-05T10:00:00Z",
+      completed_at: "2026-12-05T10:00:20Z",
+      language: "en",
+      poll_after_seconds: null,
+      credits: { charged: 1 },
+      findings: [
+        {
+          index: 0,
+          verifier: "fact",
+          status: "completed",
+          is_issue: false,
+          statement: "The EU AI Act entered into force on 1 August 2024.",
+          positions: [
+            { start: 0, end: 49, text: "The EU AI Act entered into force on 1 August 2024." },
+          ],
+          verdict: "Accurate",
+          confidence: "high",
+          rationale: "Regulation (EU) 2024/1689 entered into force on 1 August 2024.",
+          suggestion: null,
+          fact: {
+            url: "https://lenz.io/workbench/ver_123",
+            sources: [
+              { title: "EUR-Lex", url: "https://eur-lex.europa.eu/", source_name: "EUR-Lex" },
+            ],
+            coverage: loadFixture("verifications_detail_covered.json")["coverage"],
+          },
+          citation: null,
+          failure: null,
+        },
+      ],
+      failure: null,
+    };
+    expect(walk(checkCovered, "CheckResult", "")).toEqual([]);
+
+    const withRogueCoverageKey = structuredClone(checkCovered);
+    (withRogueCoverageKey.findings[0]!.fact.coverage as Record<string, unknown>)["rogue_key"] = 1;
+    expect(walk(withRogueCoverageKey, "CheckResult", "")[0]).toContain("rogue_key");
+  });
+
   it("progress carries the five typed fields, not the pipeline's internals", () => {
     const payload = loadFixture("verify_status_processing.json");
     const progress = payload["progress"] as Record<string, unknown>;

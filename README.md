@@ -101,7 +101,7 @@ await client.review({
 - **`positions`** on each finding or `unchecked` item marks where the draft makes the statement (at most 10 spans). A `Position` is `{ start, end, text }`: `start` / `end` count Unicode code points, so slice with `Array.from(text).slice(start, end).join("")`, and `text` is the passage. For a URL or file upload `start` / `end` are `null` and `text` still carries the passage. `positions` is `null` when the statement could not be located.
 - **Deprecated legacy fields** (`issues`, `failures`, `claims`, `citations`, `citation_issues`, `citation_failures`, `more_claims`, `more_claim_locations`, `more_citations`, and input knobs `maxAssessments`, `maxVerifications`, `maxCitations`, `verdicts`, `confidence`) remain populated and accepted for 2.x/3.x callers; prefer `findings`, `unchecked`, and `maxChecks`.
 
-**Checking the draft's citations.** When `maxChecks` is explicitly set on `/review`, inline citations (markdown links `[words](https://...)`, bare URLs, DOIs, statutes, and cases) share the unified `maxChecks` budget alongside factual statements. Keep links formatted as markdown links when sending plain text so `/review` can read the target URLs. To run a citation-only review on a draft, pass `maxAssessments: 0` with `maxCitations: 20` (or check structured statement-source pairs directly via `client.checkAndWait({ verifier: "citation", items })`):
+**Checking the draft's citations.** Passing `maxChecks` on `/review` checks inline citations (markdown links `[words](https://...)`, bare URLs, DOIs, statutes, and cases) alongside factual statements within the unified `maxChecks` budget. Keep links formatted as markdown links when sending plain text so `/review` can read the target URLs. To check structured statement-source pairs without running other verifiers, call `client.checkAndWait({ verifier: "citation", items })` (or `client.citecheckAndWait({ text: draft })` on a raw draft):
 
 ```ts
 const review = await client.reviewAndWait({ text: draft, maxChecks: 30 });
@@ -395,9 +395,18 @@ throws the local argument error (`LenzValidationError`) naming both before anyth
 Async calls (`review`, `check` when queued with `202`, `verify`, `citecheck`) return immediately with an id while the work runs on the server. You don't need webhooks to get the result — use the `*AndWait` helpers (`reviewAndWait`, `reviewFileAndWait`, `checkAndWait`, `verifyAndWait`, `citecheckAndWait`), or submit and poll separately:
 
 ```ts
-const started = await client.check({ verifier: "fact", items: ["Sharks don't get cancer"] });
-const completed =
-  started.status === "completed" ? started : await client.getCheck(started.check_id);
+// One-liner: submits and polls GET /checks/{id} until terminal when 202 queued:
+const completed = await client.checkAndWait({
+  verifier: "fact",
+  items: ["Sharks don't get cancer"],
+});
+
+// Or submit first and poll GET /checks/{id} yourself:
+let cur = await client.check({ verifier: "fact", items: ["Sharks don't get cancer"] });
+while (cur.status === "queued" || cur.status === "running" || cur.status === "verifying") {
+  await new Promise((r) => setTimeout(r, (cur.poll_after_seconds ?? 2) * 1000));
+  cur = await client.getCheck(cur.check_id);
+}
 
 // Or for a legacy /verify task:
 const task = await client.verify({ claim: "Sharks don't get cancer" }); // async
@@ -443,7 +452,7 @@ await client.verifyAndWait(
 // ...
 ```
 
-`p.step` is one of `starting` / `framing` / `research` / `adjudication` / `conclusion` across the four-stage pipeline (legacy records may also report `debate`; always read `p.total` from the payload). `p.index` is stage **position**, not elapsed work — the stages are uneven, so a bar driven by it sits on `research` for roughly half the run. A throw inside your callback never breaks the poll.
+`p.step` is one of `starting` / `framing` / `research` / `adjudication` (the wire step name for Panel Review) / `conclusion` across the four-stage pipeline (legacy records may also report `debate`; always read `p.total` from the payload). `p.index` is stage **position**, not elapsed work — the stages are uneven, so a bar driven by it sits on `research` for roughly half the run. A throw inside your callback never breaks the poll.
 
 Every waiter takes its wait options as the second argument:
 
@@ -654,7 +663,7 @@ On an eligible business plan (`Pro` or `Scale`; see full warranty terms and cond
 - **`finding.fact.coverage`** (`Coverage | null | undefined`) on completed `fact` findings in `POST /api/v1/check`, `GET /api/v1/checks/{check_id}`, `GET /api/v1/reviews/{review_id}`, and the `review.completed` / `check.completed` webhooks (`null` or absent for non-owners reading a shared review; never present on `citation`, `math`, `visual`, or `logic` findings).
 - **`verification.coverage`** on legacy `/verify` responses (`verifyAndWait`, `verifications.get`, `verification.completed`).
 
-Completed fact checks — whether settled directly or escalated through the full four-stage pipeline — can issue a signed warranty certificate when all gate conditions are met (paid `Pro` or `Scale` plan, `Accurate` / `Inaccurate` — legal enum `True` / `False` — at high confidence, at least three distinct source domains, a majority of voting reviewers citing verified sources, no `suppliedSources`, no degradation, and non-zero retention). You can fetch the signed certificate with `client.verifications.getCertificate(certificateId)` and check the record offline without Lenz.
+Completed fact checks — whether settled directly or escalated through the full four-stage pipeline — can issue a signed warranty certificate when all gate conditions are met (paid `Pro` or `Scale` plan, `Accurate` / `Inaccurate` — legal enum `True` / `False` — at high confidence, at least three distinct source domains, a majority of voting reviewers citing verified sources, no `suppliedSources`, no degradation, and non-zero retention). Download the signed certificate directly from `coverage.certificate_url` (or via `client.verifications.getCertificate(verificationId)` on a `/verify` verification id) and check the record offline without Lenz.
 
 When `coverage.status` is `"uncovered"`, `coverage.reasons` lists why from the closed `CoverageReason` set: `plan`, `account`, `verdict`, `quality`, `withdrawn`, `issue_failed` (plus `depth` on historical records predating unified fact-check coverage). `account` means certificate issuance is turned off on the account; checks that already hold a certificate keep it.
 
@@ -721,8 +730,9 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
   // malformed payload under a known name is never taken for a real one.
   if (isEvent(event, "review.completed")) {
     // Dedupe on eventId: a retry of the same delivery keeps it.
+    // Guard `findings ?? []` in case an older pre-findings delivery arrives.
     if (!alreadyHandled(event.eventId)) {
-      for (const f of event.review.findings) {
+      for (const f of event.review.findings ?? []) {
         if (f.is_issue) flagIssue(f.statement, f.verdict, f.suggestion?.rewrite ?? null);
       }
     }

@@ -48,7 +48,9 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
     isEvent(event, "review.cancelled")
   ) {
     // Dedupe on eventId: every retry of one delivery carries the same id.
-    const issues = event.review.findings.filter((f) => f.is_issue).length;
+    const issues = event.review.findings
+      ? event.review.findings.filter((f) => f.is_issue).length
+      : event.review.issues.length;
     console.log(
       `Review ${event.reviewId} ${event.review.status}: ${issues} issue(s) (event ${event.eventId})`,
     );

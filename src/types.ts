@@ -762,11 +762,11 @@ export interface BatchAccepted extends RawBody, ResponseMeta {
 /**
  * Where a running verification has got to. Advisory — never results.
  *
- * `step` is one of `starting` / `framing` / `research` / `adjudication` /
- * `conclusion` across the four-stage pipeline (historical records may also
- * report `debate`). It is typed `string`, not a union: an SDK
- * that hard-rejects a stage the server adds later is worse than one that
- * passes it through.
+ * `step` is one of `starting` / `framing` / `research` / `adjudication`
+ * (the wire step name for Panel Review) / `conclusion` across the four-stage
+ * pipeline (historical records may also report `debate`). It is typed
+ * `string`, not a union: an SDK that hard-rejects a stage the server adds
+ * later is worse than one that passes it through.
  *
  * `index` is the 1-based stage position (0 while `starting`) out of `total`;
  * read `total` off the response rather than hard-coding it. It is stage
@@ -1059,7 +1059,8 @@ export interface Usage extends RawBody, ResponseMeta {
   /**
    * @deprecated Parameter-dependent prices (emitted only on legacy `2026-05-13`
    * responses; omitted by `2026-10-11`, where `usage()` fills `{}` under the
-   * default `legacyAliases: true` and leaves it `undefined` under `legacyAliases: false`).
+   * default `legacyAliases: true` and leaves it `undefined` at runtime under
+   * `legacyAliases: false` while keeping the 2.x/3.x TypeScript shape).
    */
   cost_options: Record<string, Record<string, Record<string, number>>>;
   /**
@@ -2868,6 +2869,8 @@ export type CheckItemInput =
       reviewIndex?: number | null;
       /** Snake_case alias for `reviewIndex`. */
       review_index?: number | null;
+      /** With `reviewId` and `reviewIndex` on a citation item: optional disambiguating citation target. */
+      citation?: string | null;
       positions?: Position[] | null;
       context?: string | null;
       url?: string | null;
@@ -2890,7 +2893,7 @@ export type CheckItemInput =
 
 /** Options for `client.check(options)` (`POST /api/v1/check`). */
 export interface CheckOptions extends RequestOptions {
-  /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, `"visual"`, or `"logic"`). Defaults to `"fact"`. */
+  /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, or `"logic"`; `"visual"` is part of {@link VerifierKind} for `reviewFile` findings and is rejected on standalone `/check`). Defaults to `"fact"`. */
   verifier?: VerifierKind;
   /**
    * Optional `review_id` of an existing `/review` owned by the caller.

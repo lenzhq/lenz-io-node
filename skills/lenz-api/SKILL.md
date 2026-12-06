@@ -185,10 +185,10 @@ const webhooks = new LenzWebhooks({ secret: process.env.LENZ_WEBHOOK_SECRET! });
 const event = await webhooks.unwrap(request); // WebCrypto; pass raw Request before reading body
 
 if (isEvent(event, "review.completed")) {
-  const issues = event.review.findings.filter((f) => f.is_issue);
+  const issues = (event.review.findings ?? []).filter((f) => f.is_issue);
   console.log(event.reviewId, issues.length);
 } else if (isEvent(event, "check.completed")) {
-  const issues = event.check.findings.filter((f) => f.is_issue);
+  const issues = (event.check.findings ?? []).filter((f) => f.is_issue);
   console.log(event.checkId, issues.length);
 } else if (isEvent(event, "certificate.timestamped")) {
   // Wait for `certificate.timestamped` before publishing when warranty cover is required.
