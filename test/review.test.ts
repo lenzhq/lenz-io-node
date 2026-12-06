@@ -129,6 +129,40 @@ describe("review()", () => {
     });
   });
 
+  it("accepts deprecated depth as a silent no-op without sending it on the wire", async () => {
+    const { fetch, calls } = makeFetch([
+      { status: 202, body: ACCEPTED },
+      { status: 202, body: ACCEPTED },
+    ]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    await client.review({ text: DRAFT, depth: "low" });
+    await client.review({ text: DRAFT, maxAssessments: 5, depth: "low" });
+
+    expect(sentBody(calls[0]!)).toEqual({ text: DRAFT, visibility: "private" });
+    expect(sentBody(calls[1]!)).toEqual({
+      text: DRAFT,
+      visibility: "private",
+      escalate: { max_assessments: 5 },
+    });
+  });
+
+  it("defaults omitted policy.depth to 'standard' and preserves server-sent values", async () => {
+    const { depth: _omitted, ...policyWithoutDepth } = COMPLETED.policy;
+    void _omitted;
+    const bodyWithoutDepth = { ...COMPLETED, policy: policyWithoutDepth };
+    const bodyWithLow = { ...COMPLETED, policy: { ...policyWithoutDepth, depth: "low" } };
+    const { fetch } = makeFetch([
+      { status: 200, body: bodyWithoutDepth },
+      { status: 200, body: bodyWithLow },
+    ]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    const defaulted = await client.getReview(COMPLETED.review_id);
+    const preserved = await client.getReview(COMPLETED.review_id);
+
+    expect(defaulted.policy.depth).toBe("standard");
+    expect(preserved.policy.depth).toBe("low");
+  });
+
   it("sends top-level max_checks via maxChecks or max_checks (0-100) and validates range/conflicts", async () => {
     const { fetch, calls } = makeFetch([
       { status: 202, body: ACCEPTED },

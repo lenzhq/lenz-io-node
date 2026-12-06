@@ -22,6 +22,7 @@ All notable changes to this SDK are documented here. Format follows
 
 ### Deprecated
 
+- `EscalationPolicy.depth` and the `depth` option on `ReviewInput`, `ReviewEscalateOption`, and `ReviewFileOptions` (`review`, `reviewAndWait`, `reviewFile`, `reviewFileAndWait`): retained as silent no-ops for 4.x compatibility. Requests omit `depth` from wire payloads, and `review.policy.depth` defaults to `"standard"` when omitted by the server.
 - `verify`, `verifyAndWait`, `verifyBatch`, `verifyBatchAndWait`, `assess`, `citecheck`, and `citecheckAndWait` are marked `@deprecated` in favor of `check` and `checkAndWait` (kept functional for backward compatibility).
 
 ## [4.1.0] - 2026-11-30

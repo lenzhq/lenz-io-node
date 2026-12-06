@@ -821,15 +821,23 @@ function normalizeReviewAssessment(a: unknown): unknown {
   return out;
 }
 
+function normalizeReviewPolicy(policy: unknown): unknown {
+  if (!isObj(policy)) return policy;
+  const p: Obj = { ...policy };
+  if (p["depth"] == null) p["depth"] = "standard";
+  return p;
+}
+
 /**
- * A review list item: normalizes failure (withFailure) and summary
+ * A review list item: normalizes failure (withFailure), summary
  * (claims_found and citation_limit_*; claims_found stays null when
- * more_claims is absent).
+ * more_claims is absent), and policy (defaults omitted `depth` to `"standard"`).
  */
 export function normalizeReviewListItem(body: unknown): unknown {
   if (!isObj(body)) return body;
   const b: Obj = { ...body };
   update(b, "summary", (s) => normalizeReviewSummary(s, b["more_claims"]));
+  update(b, "policy", normalizeReviewPolicy);
   update(b, "failure", (f) => normalizeFailureBlock(f));
   return b;
 }
@@ -842,6 +850,7 @@ export function normalizeReview(body: unknown): unknown {
   if (!isObj(body)) return body;
   const b: Obj = { ...body };
   update(b, "summary", (s) => normalizeReviewSummary(s, b["more_claims"]));
+  update(b, "policy", normalizeReviewPolicy);
   update(b, "failure", (f) => normalizeFailureBlock(f));
   update(
     b,
