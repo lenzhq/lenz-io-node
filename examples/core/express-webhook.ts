@@ -1,17 +1,18 @@
 /**
  * Receive Lenz webhook events in an Express app.
  *
- * Lenz POSTs HMAC-signed payloads to your `webhook_url` when a verification,
- * a review or a citation check ends. This handler verifies the signature,
- * parses the payload into a typed event, and dispatches per event type.
+ * Lenz POSTs HMAC-signed payloads to your `webhook_url` when a review, a check,
+ * a verification, or a warranty timestamp completes. This handler verifies the
+ * signature, parses the payload into a typed event, and dispatches per event
+ * type.
  *
  *   npm install express
  *   export LENZ_WEBHOOK_SECRET=whsec_...
  *   npx tsx examples/core/express-webhook.ts
  *
- * Then point your Lenz API key's webhook URL at https://<your-host>/lenz-webhook
- * on the /api-credentials page, or pass `webhookUrl: ...` on individual
- * verify() calls.
+ * Point your API key's default webhook URL at https://<your-host>/lenz-webhook
+ * on /api-credentials, or pass `webhookUrl` on individual `review()`, `check()`,
+ * or `verify()` calls.
  */
 
 import express from "express";
@@ -41,29 +42,42 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
 
   // `isEvent` narrows on the event name AND the member it promises, so a
   // malformed payload under a known name falls through to "unhandled".
-  if (isEvent(event, "verification.completed")) {
-    const r = event.verification.result;
-    console.log(
-      `Completed: ${event.verificationId} -> ${r.verdict} (lenz_score ${r.lenz_score}, confidence ${r.confidence})`,
-    );
-    // TODO: persist verdict + sources; ping users; etc.
-  } else if (isEvent(event, "verification.needs_input")) {
-    console.log(`Needs input on ${event.taskId}: ${event.verification.reason}`);
-    // TODO: surface candidate claims; call client.select(taskId, ...) to resolve
-  } else if (isEvent(event, "verification.failed")) {
-    console.warn(`Verification failed: ${event.taskId} (${event.failure?.code})`);
-  } else if (isEvent(event, "verification.cancelled")) {
-    // Stopped elsewhere (the website's Stop button, another process).
-    console.warn(`Verification cancelled: ${event.taskId}`);
-  } else if (
+  if (
     isEvent(event, "review.completed") ||
     isEvent(event, "review.failed") ||
     isEvent(event, "review.cancelled")
   ) {
-    // Dedupe on eventId: every retry of one delivery carries the same one.
+    // Dedupe on eventId: every retry of one delivery carries the same id.
+    const issues = event.review.findings.filter((f) => f.is_issue).length;
     console.log(
-      `Review ${event.reviewId} ${event.review.status}: ${event.review.issues.length} issue(s) (event ${event.eventId})`,
+      `Review ${event.reviewId} ${event.review.status}: ${issues} issue(s) (event ${event.eventId})`,
     );
+  } else if (
+    isEvent(event, "check.completed") ||
+    isEvent(event, "check.failed") ||
+    isEvent(event, "check.cancelled")
+  ) {
+    const issues = event.check.findings.filter((f) => f.is_issue).length;
+    console.log(
+      `Check ${event.checkId} (${event.check.verifier}) ${event.check.status}: ${issues} issue(s) (event ${event.eventId})`,
+    );
+  } else if (isEvent(event, "certificate.timestamped")) {
+    // Publish on `certificate.timestamped` when warranty cover is required so
+    // the qualified timestamp precedes publication.
+    console.log(
+      `Certificate timestamped: ${event.coverage.certificate_id} (status ${event.coverage.status})`,
+    );
+  } else if (isEvent(event, "verification.completed")) {
+    const r = event.verification.result;
+    console.log(
+      `Completed: ${event.verificationId} -> ${r.verdict} (lenz_score ${r.lenz_score}, confidence ${r.confidence})`,
+    );
+  } else if (isEvent(event, "verification.needs_input")) {
+    console.log(`Needs input on ${event.taskId}: ${event.verification.reason}`);
+  } else if (isEvent(event, "verification.failed")) {
+    console.warn(`Verification failed: ${event.taskId} (${event.failure?.code})`);
+  } else if (isEvent(event, "verification.cancelled")) {
+    console.warn(`Verification cancelled: ${event.taskId}`);
   } else if (
     isEvent(event, "citecheck.completed") ||
     isEvent(event, "citecheck.failed") ||

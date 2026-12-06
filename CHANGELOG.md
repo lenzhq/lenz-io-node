@@ -9,14 +9,16 @@ All notable changes to this SDK are documented here. Format follows
 ### Added
 
 - `check`, `checkAndWait`, `getCheck`, and `cancelCheck` on `Lenz`: run any of the five peer verifiers (`fact`, `citation`, `math`, `visual`, `logic`) on 1 to 20 items (`POST /api/v1/check`, `GET /api/v1/checks/{checkId}`, `POST /api/v1/checks/{checkId}/cancel`) and receive unified `Finding` objects (`Check`, `CheckStarted`, `CheckCompletedEvent`, `CheckFailedEvent`).
-- Unified `Finding` type (`review.findings` and `check.findings`) with the 13-key universal spine (`index`, `verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `failure`), `FindingSuggestion`, `FactFindingDetail` (`sources`, `url`), `CitationFindingDetail`, `CitationCited`, `CitationSource`, and `CitationRegistry`.
+- Unified `Finding` type (`review.findings` and `check.findings`) with the 13-key universal spine (`index`, `verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `failure`), `FindingSuggestion`, `FactFindingDetail` (`sources`, `url`, `coverage`), `CitationFindingDetail`, `CitationCited`, `CitationSource`, and `CitationRegistry`. `FactFindingDetail.coverage` (`Coverage | null | undefined`) exposes owner-only warranty status on completed fact findings across `/check` and `/review`.
 - `ExtractedStatement` (`out.statements` on `extract` and `extractFile`), with `statement` and `positions`.
 - Top-level `maxChecks` / `max_checks` (0–100, default 30), `maxCitations`, and `suggestEdits` options on `review`, `reviewAndWait`, `reviewFile`, and `reviewFileAndWait`, plus optional `EscalationPolicy.max_checks`.
 - Parent-review linking on `check` and `checkAndWait`: optional `reviewId` / `review_id` and `items[].reviewIndex` / `review_index` (with optional `statement` when `reviewIndex` is set, uniformly across `fact`, `citation`, `math`, and `logic`, and accepting `UncheckedItem` directly in `items[]`), unified `ReviewEnvelope.unchecked` (`UncheckedItem[] | null`), plus optional `ClaimLocation.index` (`MoreClaimLocation`) on `more_claim_locations`.
 
 ### Changed
 
-- Unified stage-agnostic fact-check contract: removed `depth` from `CheckOptions` (`check()` / `checkAndWait()`), narrowed `FindingStatus` to `"completed" | "failed"`, simplified `FactFindingDetail` to `sources` and `url`, and raised the `maxAssessments` ceiling documentation from `0..50` to `0..100`.
+- Unified stage-agnostic fact-check contract: removed `depth` from `CheckOptions` (`check()` / `checkAndWait()`), narrowed `FindingStatus` to `"completed" | "failed"`, updated `FactFindingDetail` to `sources`, `url`, and optional owner-only `coverage`, and raised the `maxAssessments` ceiling documentation from `0..50` to `0..100`.
+- Refreshed `openapi.json` snapshot against canonical `2026-10-11` (`/api/v1/check`, `/api/v1/checks/{check_id}`, `/api/v1/checks/{check_id}/cancel`, `FactFindingDetailOut.coverage`, and omission of `cost_options` on `2026-10-11` `GET /me/usage`).
+- Aligned README, JSDocs, agent skill (`skills/lenz-api/SKILL.md`), `context7.json`, and runnable examples with the canonical three-endpoint surface (`/review`, `/extract`, `/check`), five verifiers (`fact`, `citation`, `math`, `visual`, `logic`), unified 1-action-1-check pricing (`checks` unit; wire JSON retains `credits` keys), four-stage verification pipeline (`Framing → Research → Panel Review → Conclusion`), per-account 24h / 1h verdict cache, and all 39 supported output languages.
 
 ### Deprecated
 

@@ -487,7 +487,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
   ]),
   Suggestion: new Set(["rewrite", "edits"]),
   SuggestedEditItem: new Set(["start", "end", "text", "replacement"]),
-  FactFindingDetail: new Set(["url", "sources"]),
+  FactFindingDetail: new Set(["url", "sources", "coverage"]),
   TraceSource: new Set(["title", "url", "source_name"]),
   CitationFindingDetail: new Set([
     "cited",
@@ -608,6 +608,7 @@ const NESTED: Record<string, Record<string, string | null>> = {
   Suggestion: { edits: "SuggestedEditItem" },
   FactFindingDetail: {
     sources: "TraceSource",
+    coverage: "Coverage",
   },
   CitationFindingDetail: {
     cited: "CitationCited",

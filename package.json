@@ -4,7 +4,7 @@
   "description": "Official Node SDK for the Lenz Accuracy Verification API — check the facts, figures, and citations in your work",
   "license": "MIT",
   "author": "Lenz <support@lenz.io>",
-  "homepage": "https://lenz.io",
+  "homepage": "https://lenz.io/developers",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/lenzhq/lenz-io-node.git"
@@ -14,13 +14,13 @@
   },
   "keywords": [
     "lenz",
-    "fact-check",
-    "llm",
-    "hallucination",
+    "accuracy-verification",
+    "citation-verification",
+    "document-verification",
     "verification",
+    "llm",
     "api",
-    "sdk",
-    "ai"
+    "sdk"
   ],
   "type": "module",
   "main": "./dist/index.cjs",
