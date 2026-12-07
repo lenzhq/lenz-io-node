@@ -8,10 +8,16 @@ import {
   LenzValidationError,
   LenzWebhooks,
   isEvent,
+  type Check,
   type CheckResult,
   type Finding,
   type ReviewFull,
+  type ReviewIssues,
+  type RunProgress,
+  type RunWarning,
+  type Stats,
 } from "../src/index.js";
+import { withCheckDefaults, withReviewDefaults } from "../src/reviewDefaults.js";
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -872,5 +878,458 @@ describe("check.* webhooks", () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LenzAbortError);
     expect((err as LenzAbortError).checkId).toBe("chk_sync_abort");
+  });
+});
+
+describe("unified progress, stats, and warnings on /check and /review", () => {
+  it("preserves progress, stats (including domains: null), and warnings across Check polling and completion", async () => {
+    let poll = 0;
+    const seenProgress: Array<RunProgress | null | undefined> = [];
+    const client = new Lenz({
+      apiKey: "lenz_test",
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === "POST" && path.endsWith("/check")) {
+          return jsonResponse(
+            {
+              check_id: "chk_meta1",
+              verifier: "fact",
+              status: "queued",
+              outcome: null,
+              created_at: "2026-10-11T10:00:00Z",
+              completed_at: null,
+              language: "en",
+              poll_after_seconds: 0,
+              progress: { message: "Queued", completed: 0, total: null },
+              stats: null,
+              warnings: [],
+              credits: { charged: 0 },
+              findings: [],
+              failure: null,
+            },
+            202,
+          );
+        }
+        poll++;
+        if (poll === 1) {
+          return jsonResponse({
+            check_id: "chk_meta1",
+            verifier: "fact",
+            status: "running",
+            outcome: null,
+            created_at: "2026-10-11T10:00:00Z",
+            completed_at: null,
+            language: "en",
+            poll_after_seconds: 0,
+            progress: { message: "Checking 1 of 2 statements", completed: 1, total: 2 },
+            stats: {
+              checked: 1,
+              issues: 0,
+              failed: 0,
+              unchecked: 0,
+              sources: 4,
+              domains: null,
+            },
+            warnings: [],
+            credits: { charged: 0 },
+            findings: [],
+            failure: null,
+          });
+        }
+        return jsonResponse({
+          check_id: "chk_meta1",
+          verifier: "fact",
+          status: "completed",
+          outcome: "issues_found",
+          created_at: "2026-10-11T10:00:00Z",
+          completed_at: "2026-10-11T10:00:09Z",
+          language: "en",
+          poll_after_seconds: null,
+          progress: null,
+          stats: {
+            checked: 2,
+            issues: 1,
+            failed: 0,
+            unchecked: 0,
+            sources: 7,
+            domains: 5,
+          },
+          warnings: [
+            {
+              code: "verifier_notice",
+              verifier: "fact",
+              message: "One source timed out during retrieval.",
+            },
+            {
+              code: "future_warning_code",
+              verifier: "custom_verifier",
+              message: "Open verifier string passes through.",
+            },
+          ],
+          credits: { charged: 2 },
+          findings: [SAMPLE_FACT_FINDING],
+          failure: null,
+        });
+      },
+    });
+
+    const result: Check = await client.checkAndWait({
+      verifier: "fact",
+      items: ["Statement A", "Statement B"],
+      onUpdate: (c) => seenProgress.push(c.progress),
+    });
+
+    expect(seenProgress).toEqual([
+      { message: "Checking 1 of 2 statements", completed: 1, total: 2 },
+      null,
+    ]);
+    expect(result.progress).toBeNull();
+    const stats: Stats | null | undefined = result.stats;
+    expect(stats).toEqual({
+      checked: 2,
+      issues: 1,
+      failed: 0,
+      unchecked: 0,
+      sources: 7,
+      domains: 5,
+    });
+    const warnings: RunWarning[] | undefined = result.warnings;
+    expect(warnings).toEqual([
+      {
+        code: "verifier_notice",
+        verifier: "fact",
+        message: "One source timed out during retrieval.",
+      },
+      {
+        code: "future_warning_code",
+        verifier: "custom_verifier",
+        message: "Open verifier string passes through.",
+      },
+    ]);
+  }, 15_000);
+
+  it("fills nullable sub-fields on partial progress, stats, and warnings without mutating input or adding omitted keys", async () => {
+    const rawBody = {
+      check_id: "chk_partial",
+      verifier: "math",
+      status: "running",
+      outcome: null,
+      created_at: "2026-10-11T10:00:00Z",
+      completed_at: null,
+      language: "en",
+      poll_after_seconds: 1,
+      progress: { message: "Starting", completed: 0 },
+      stats: { checked: 0, issues: 0, failed: 0, unchecked: 0 },
+      warnings: [{ code: "input_truncated", message: "Input truncated." }, "opaque_entry"],
+      credits: { charged: 0 },
+      findings: [],
+      failure: null,
+    };
+    const client = new Lenz({
+      apiKey: "lenz_test",
+      fetch: async () => jsonResponse(rawBody),
+    });
+
+    const check = await client.getCheck("chk_partial");
+    expect(check.progress).toEqual({ message: "Starting", completed: 0, total: null });
+    expect(check.stats).toEqual({
+      checked: 0,
+      issues: 0,
+      failed: 0,
+      unchecked: 0,
+      sources: null,
+      domains: null,
+    });
+    expect(check.warnings).toEqual([
+      { code: "input_truncated", verifier: null, message: "Input truncated." },
+      "opaque_entry",
+    ]);
+    // .raw preserves server response untouched
+    expect((check.raw as Record<string, unknown>)["progress"]).toEqual({
+      message: "Starting",
+      completed: 0,
+    });
+  });
+
+  it("leaves progress, stats, and warnings absent on older Check, ReviewFull, and ReviewIssues payloads", async () => {
+    const olderCheck = {
+      check_id: "chk_old",
+      verifier: "fact",
+      status: "completed",
+      outcome: "clean",
+      created_at: "2026-10-11T10:00:00Z",
+      completed_at: "2026-10-11T10:00:05Z",
+      language: "en",
+      poll_after_seconds: null,
+      credits: { charged: 1 },
+      findings: [],
+      failure: null,
+    };
+    const olderIssues: Record<string, unknown> = {
+      review_id: "rev_old_issues",
+      view: "issues",
+      status: "completed",
+      outcome: "clean",
+      created_at: "2026-10-11T10:00:00Z",
+      completed_at: "2026-10-11T10:01:00Z",
+      language: "en",
+      policy: {
+        verdicts: ["False"],
+        confidence: ["low"],
+        max_verifications: 5,
+        max_assessments: 30,
+        depth: "standard",
+      },
+      summary: {
+        claims_selected: 1,
+        claim_limit: 30,
+        claim_limit_reached: false,
+        input_truncated: false,
+        assessments: { completed: 1, failed: 0 },
+        verifications: { planned: 0, completed: 0, failed: 0 },
+        issues: 0,
+      },
+      credits: { charged: 1 },
+      poll_after_seconds: null,
+      findings: [],
+      issues: [],
+      failures: [],
+      failure: null,
+    };
+
+    const client = new Lenz({
+      apiKey: "lenz_test",
+      fetch: async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path.endsWith("/checks/chk_old")) return jsonResponse(olderCheck);
+        if (path.endsWith("/reviews/rev_old_full")) {
+          return jsonResponse({
+            ...olderIssues,
+            review_id: "rev_old_full",
+            view: "full",
+            claims: [],
+            citations: [],
+          });
+        }
+        return jsonResponse(olderIssues);
+      },
+    });
+
+    const check = await client.getCheck("chk_old");
+    expect("progress" in check).toBe(false);
+    expect("stats" in check).toBe(false);
+    expect("warnings" in check).toBe(false);
+
+    const issuesView: ReviewIssues = await client.getReview("rev_old_issues", { view: "issues" });
+    expect("progress" in issuesView).toBe(false);
+    expect("stats" in issuesView).toBe(false);
+    expect("warnings" in issuesView).toBe(false);
+
+    const fullView: ReviewFull = await client.getReview("rev_old_full");
+    expect("progress" in fullView).toBe(false);
+    expect("stats" in fullView).toBe(false);
+    expect("warnings" in fullView).toBe(false);
+  });
+
+  it("normalizes warnings: null to [] and leaves partial objects untouched under legacyAliases: false", async () => {
+    const rawCheck = {
+      check_id: "chk_null_warn",
+      verifier: "fact",
+      status: "completed",
+      outcome: "clean",
+      created_at: "2026-10-11T10:00:00Z",
+      completed_at: "2026-10-11T10:00:05Z",
+      language: "en",
+      poll_after_seconds: null,
+      progress: { message: "Finishing", completed: 1 },
+      stats: { checked: 1, issues: 0, failed: 0, unchecked: 0 },
+      warnings: null,
+      credits: { charged: 1 },
+      findings: [],
+      failure: null,
+    };
+    const fetch: typeof globalThis.fetch = async () => jsonResponse(rawCheck);
+
+    const aliased = new Lenz({ apiKey: "lenz_test", fetch });
+    const c1 = await aliased.getCheck("chk_null_warn");
+    expect(c1.warnings).toEqual([]);
+    expect(c1.progress).toEqual({ message: "Finishing", completed: 1, total: null });
+    expect(c1.stats).toEqual({
+      checked: 1,
+      issues: 0,
+      failed: 0,
+      unchecked: 0,
+      sources: null,
+      domains: null,
+    });
+
+    const rawClient = new Lenz({ apiKey: "lenz_test", legacyAliases: false, fetch });
+    const c2 = await rawClient.getCheck("chk_null_warn");
+    expect(c2.warnings).toBeNull();
+    expect("total" in (c2.progress as unknown as Record<string, unknown>)).toBe(false);
+    expect("sources" in (c2.stats as unknown as Record<string, unknown>)).toBe(false);
+    expect("domains" in (c2.stats as unknown as Record<string, unknown>)).toBe(false);
+  });
+
+  it("does not mutate deeply frozen inputs in withCheckDefaults and withReviewDefaults", () => {
+    const frozenWarning = Object.freeze({ code: "input_truncated", message: "Truncated." });
+    const frozenWarnings = Object.freeze([frozenWarning]);
+    const frozenProgress = Object.freeze({ message: "Running", completed: 1 });
+    const frozenStats = Object.freeze({ checked: 1, issues: 0, failed: 0, unchecked: 0 });
+
+    const frozenCheck = Object.freeze({
+      check_id: "chk_frozen",
+      verifier: "fact",
+      status: "running",
+      progress: frozenProgress,
+      stats: frozenStats,
+      warnings: frozenWarnings,
+      findings: Object.freeze([]),
+    });
+    const outCheck = withCheckDefaults(frozenCheck) as Record<string, unknown>;
+    expect(outCheck["progress"]).toEqual({ message: "Running", completed: 1, total: null });
+    expect(outCheck["stats"]).toEqual({
+      checked: 1,
+      issues: 0,
+      failed: 0,
+      unchecked: 0,
+      sources: null,
+      domains: null,
+    });
+    expect(outCheck["warnings"]).toEqual([
+      { code: "input_truncated", verifier: null, message: "Truncated." },
+    ]);
+
+    const frozenReview = Object.freeze({
+      review_id: "rev_frozen",
+      view: "full",
+      status: "completed",
+      progress: frozenProgress,
+      stats: frozenStats,
+      warnings: frozenWarnings,
+      claims: Object.freeze([]),
+      issues: Object.freeze([]),
+    });
+    const outReview = withReviewDefaults(frozenReview) as Record<string, unknown>;
+    expect(outReview["progress"]).toEqual({ message: "Running", completed: 1, total: null });
+    expect(outReview["stats"]).toEqual({
+      checked: 1,
+      issues: 0,
+      failed: 0,
+      unchecked: 0,
+      sources: null,
+      domains: null,
+    });
+    expect(outReview["warnings"]).toEqual([
+      { code: "input_truncated", verifier: null, message: "Truncated." },
+    ]);
+  });
+
+  it("normalizes progress, stats, and warnings on check.completed and review.completed webhooks", () => {
+    const secret = "whsec_progress_stats_warnings";
+    const webhooks = new LenzWebhooks({ secret, replayWindowSeconds: 1e9 });
+
+    const checkBody = JSON.stringify({
+      event: "check.completed",
+      event_id: "evt_chk_meta",
+      check_id: "chk_wh_meta",
+      status: "completed",
+      attempt: 1,
+      delivered_at: new Date().toISOString(),
+      check: {
+        check_id: "chk_wh_meta",
+        verifier: "fact",
+        status: "completed",
+        outcome: "clean",
+        created_at: "2026-10-11T10:00:00Z",
+        completed_at: "2026-10-11T10:00:10Z",
+        language: "en",
+        poll_after_seconds: null,
+        progress: null,
+        stats: { checked: 1, issues: 0, failed: 0, unchecked: 0, sources: 3 },
+        warnings: [{ code: "notice", message: "Heads up." }],
+        credits: { charged: 1 },
+        findings: [],
+        failure: null,
+      },
+    });
+    const parsedCheck = webhooks.parse(checkBody, {
+      "X-Lenz-Signature": signWebhook(checkBody, secret),
+    });
+    expect(isEvent(parsedCheck, "check.completed")).toBe(true);
+    if (isEvent(parsedCheck, "check.completed")) {
+      expect(parsedCheck.check.progress).toBeNull();
+      expect(parsedCheck.check.stats).toEqual({
+        checked: 1,
+        issues: 0,
+        failed: 0,
+        unchecked: 0,
+        sources: 3,
+        domains: null,
+      });
+      expect(parsedCheck.check.warnings).toEqual([
+        { code: "notice", verifier: null, message: "Heads up." },
+      ]);
+    }
+
+    const reviewBody = JSON.stringify({
+      event: "review.completed",
+      event_id: "evt_rev_meta",
+      review_id: "rev_wh_meta",
+      status: "completed",
+      attempt: 1,
+      delivered_at: new Date().toISOString(),
+      review: {
+        review_id: "rev_wh_meta",
+        view: "full",
+        status: "completed",
+        outcome: "clean",
+        created_at: "2026-10-11T10:00:00Z",
+        completed_at: "2026-10-11T10:01:00Z",
+        language: "en",
+        policy: {
+          verdicts: ["False"],
+          confidence: ["low"],
+          max_verifications: 5,
+          max_assessments: 30,
+          depth: "standard",
+        },
+        summary: {
+          claims_selected: 1,
+          claim_limit: 30,
+          claim_limit_reached: false,
+          input_truncated: false,
+          assessments: { completed: 1, failed: 0 },
+          verifications: { planned: 0, completed: 0, failed: 0 },
+          issues: 0,
+        },
+        progress: null,
+        stats: { checked: 1, issues: 0, failed: 0, unchecked: 0, sources: 5, domains: 2 },
+        warnings: null,
+        credits: { charged: 1 },
+        poll_after_seconds: null,
+        findings: [],
+        issues: [],
+        failures: [],
+        claims: [],
+        failure: null,
+      },
+    });
+    const parsedReview = webhooks.parse(reviewBody, {
+      "X-Lenz-Signature": signWebhook(reviewBody, secret),
+    });
+    expect(isEvent(parsedReview, "review.completed")).toBe(true);
+    if (isEvent(parsedReview, "review.completed")) {
+      expect(parsedReview.review.progress).toBeNull();
+      expect(parsedReview.review.stats).toEqual({
+        checked: 1,
+        issues: 0,
+        failed: 0,
+        unchecked: 0,
+        sources: 5,
+        domains: 2,
+      });
+      expect(parsedReview.review.warnings).toEqual([]);
+    }
   });
 });

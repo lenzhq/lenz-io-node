@@ -7,8 +7,16 @@
 
 import {
   Lenz,
+  type Check,
+  type CheckResult,
   type Result,
   type ResultMeta,
+  type ReviewFull,
+  type ReviewIssues,
+  type ReviewListItem,
+  type RunProgress,
+  type RunWarning,
+  type Stats,
   type TaskAccepted,
   type Verification,
 } from "../../src/index.js";
@@ -56,4 +64,24 @@ export async function nestedStayOptional(c: Lenz): Promise<void> {
   meta(v);
   const rows = await c.verifyBatchAndWait({ claims: [{ claim: "a" }] });
   void rows;
+}
+
+export async function runProgressStatsWarnings(
+  full: ReviewFull,
+  issues: ReviewIssues,
+  item: ReviewListItem,
+  check: Check,
+  checkResult: CheckResult,
+): Promise<void> {
+  const p1: RunProgress | null | undefined = full.progress;
+  const p2: RunProgress | null | undefined = issues.progress;
+  const p3: RunProgress | null | undefined = check.progress;
+  const s1: Stats | null | undefined = full.stats;
+  const s2: Stats | null | undefined = issues.stats;
+  const s3: Stats | null | undefined = item.stats;
+  const s4: Stats | null | undefined = checkResult.stats;
+  const w1: RunWarning[] | undefined = full.warnings;
+  const w2: RunWarning[] | undefined = issues.warnings;
+  const w3: RunWarning[] | undefined = check.warnings;
+  void [p1, p2, p3, s1, s2, s3, s4, w1, w2, w3];
 }

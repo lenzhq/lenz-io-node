@@ -16,6 +16,9 @@ import type {
   ReviewEvent,
   ReviewEventBase,
   ReviewFailed,
+  RunProgress,
+  RunWarning,
+  Stats,
   VerificationCancelled,
   VerifyBatchItem,
 } from "../src/index.browser.js";
@@ -52,6 +55,26 @@ describe("index.browser type re-exports", () => {
   it("names ExtractFileOptions", () => {
     const opts: ExtractFileOptions = { filename: "doc.pdf", focus: "sales", locate: true };
     expect(opts.filename).toBe("doc.pdf");
+  });
+
+  it("names RunProgress, Stats, and RunWarning", () => {
+    const progress: RunProgress = { message: "Checking facts", completed: 2, total: 5 };
+    const stats: Stats = {
+      checked: 5,
+      issues: 1,
+      failed: 0,
+      unchecked: 2,
+      sources: 12,
+      domains: null,
+    };
+    const warning: RunWarning = {
+      code: "input_truncated",
+      verifier: null,
+      message: "Draft was truncated at 50,000 characters.",
+    };
+    expect(progress.completed).toBe(2);
+    expect(stats.domains).toBeNull();
+    expect(warning.verifier).toBeNull();
   });
 });
 

@@ -21,7 +21,44 @@ export function withCheckDefaults<T>(body: T, legacyAliases = true): T {
   if (b["failure"] === undefined && b["status"] !== "queued") {
     b["failure"] = null;
   }
+  fillRunMetaDefaults(b);
   return b as T;
+}
+
+function normalizeRunProgressDefaults(progress: Record<string, unknown>): Record<string, unknown> {
+  const p = { ...progress };
+  if (p["total"] === undefined) p["total"] = null;
+  return p;
+}
+
+function normalizeStatsDefaults(stats: Record<string, unknown>): Record<string, unknown> {
+  const s = { ...stats };
+  if (s["sources"] === undefined) s["sources"] = null;
+  if (s["domains"] === undefined) s["domains"] = null;
+  return s;
+}
+
+function normalizeWarningsDefaults(warnings: unknown[]): unknown[] {
+  return warnings.map((w) => {
+    if (!isObject(w)) return w;
+    const row = { ...w };
+    if (row["verifier"] === undefined) row["verifier"] = null;
+    return row;
+  });
+}
+
+function fillRunMetaDefaults(b: Record<string, unknown>): void {
+  if (isObject(b["progress"])) {
+    b["progress"] = normalizeRunProgressDefaults(b["progress"]);
+  }
+  if (isObject(b["stats"])) {
+    b["stats"] = normalizeStatsDefaults(b["stats"]);
+  }
+  if (b["warnings"] === null) {
+    b["warnings"] = [];
+  } else if (Array.isArray(b["warnings"])) {
+    b["warnings"] = normalizeWarningsDefaults(b["warnings"] as unknown[]);
+  }
 }
 
 function normalizeFindingsDefaults(findings: unknown[]): unknown[] {
@@ -162,6 +199,7 @@ export function withReviewDefaults<T>(body: T, legacyAliases = true): T {
   if (Array.isArray(b["findings"])) {
     b["findings"] = normalizeFindingsDefaults(b["findings"] as unknown[]);
   }
+  fillRunMetaDefaults(b);
   fillSummaryPolicyDefaults(b);
   return b as T;
 }
@@ -206,6 +244,9 @@ export function withReviewListItemDefaults<T>(body: T, legacyAliases = true): T 
   if (!legacyAliases) return body;
   if (!body || typeof body !== "object" || Array.isArray(body)) return body;
   const b = { ...(normalizeReviewListItem(body) as Record<string, unknown>) };
+  if (isObject(b["stats"])) {
+    b["stats"] = normalizeStatsDefaults(b["stats"]);
+  }
   fillSummaryPolicyDefaults(b);
   return b as T;
 }
