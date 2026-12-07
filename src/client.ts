@@ -4214,7 +4214,7 @@ export class Lenz {
    *
    * Polls on the review's `poll_after_seconds` (never tighter than 5 s) and
    * calls `onUpdate` with the review on every poll whose body changed, so a
-   * caller can show the quick verdicts as soon as they land. Throws
+   * caller can show initial verdicts as soon as they land. Throws
    * {@link ReviewFailedError} when the review ends `failed` or `cancelled` and
    * {@link ReviewTimeoutError} (carrying the last body seen) at the deadline;
    * a transient poll error is retried on the next poll, after the wait the

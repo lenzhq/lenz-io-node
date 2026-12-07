@@ -315,7 +315,6 @@ export class LenzQuotaExceededError extends LenzError {
   private static warnCreditsRemaining(): void {
     if (LenzQuotaExceededError.warnedCreditsRemaining) return;
     LenzQuotaExceededError.warnedCreditsRemaining = true;
-
     console.warn(
       "[lenz-io] creditsRemaining is deprecated and will be removed in a future major release; " +
         "use `remaining`, which is null when the server didn't report a " +

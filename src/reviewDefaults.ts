@@ -152,8 +152,8 @@ function withNull(v: unknown, key: string): unknown {
  * (`more_claim_locations`, each claim row's `positions`) read as `null`, and
  * so do the suggested edits (each claim row's and issue's `suggested_edits`;
  * `policy.suggest_edits` reads as `false`) and the assessment's rewrite
- * (each claim row's `assessment.suggested_rewrite`); the assessment's consulted
- * sources (`assessment.searched_pages`) read as `[]`.
+ * (each claim row's `assessment.suggested_rewrite`); the assessment's pages
+ * consulted (`assessment.searched_pages`) read as `[]`.
  * Keys the server sent are never touched. Returns a copy.
  */
 export function withReviewDefaults<T>(body: T, legacyAliases = true): T {

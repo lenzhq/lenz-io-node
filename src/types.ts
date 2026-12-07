@@ -639,7 +639,7 @@ export interface AssessClaim extends RawBody {
   /** @deprecated Always null. Kept so code that reads it keeps working. */
   dissent?: string | null;
   /**
-   * The consulted sources for the claim, as title and
+   * The pages consulted for the claim, as title and
    * link. `[]` when there is nothing to show and on a failed row; absent on a
    * response replayed from before the API added it, so read it as
    * `row.searched_pages ?? []`. What the pages say has not been checked: for
@@ -1642,7 +1642,7 @@ export type ReviewOutcome = "clean" | "issues_found" | "incomplete" | "unchecked
 
 /**
  * Why a claim did or did not escalate to full verification. `not_selected`: no rule
- * matched. `planned`: it got one. `cap`: a rule matched but
+ * matched. `planned`: full verification was planned. `cap`: a rule matched but
  * `maxVerifications` was reached. `credits`: the balance ran out.
  * `account_cap`: the account's allowance of running verifications was reached.
  */
@@ -1819,7 +1819,7 @@ export interface ReviewAssessment extends RawBody {
   /** @deprecated Always null. Kept so code that reads it keeps working. */
   dissent: string | null;
   /**
-   * The consulted sources for the assessment, as on an `/assess` row
+   * The pages consulted for the assessment, as on an `/assess` row
    * (`AssessClaim.searched_pages`). `[]` when there is nothing to show, and
    * on a body from an API that predates the field (read with the default
    * `legacyAliases`; as sent, it may be absent).
@@ -2507,12 +2507,12 @@ export interface ReviewInput {
   /** Snake_case alias for `maxChecks` (0-100, default 30). */
   max_checks?: number;
   /**
-   * How many of the draft's claims, most check-worthy first, get a quick
-   * verdict (0-100). Default 30; `0` checks no claim (with `maxCitations`:
+   * How many of the draft's claims, most check-worthy first, get an initial
+   * assessment (0-100). Default 30; `0` checks no claim (with `maxCitations`:
    * a review of the draft's citations only).
    */
   maxAssessments?: number;
-  /** The deep-check cap (0-20). Default 5; `0` makes an assess-only review. */
+  /** The full-verification cap (0-20). Default 5; `0` makes an assess-only review. */
   maxVerifications?: number;
   /** @deprecated No-op retained for 4.x compatibility; ignored when sending requests. */
   depth?: "standard" | "low";
@@ -2845,9 +2845,9 @@ export interface ReviewFileOptions extends RequestOptions {
   maxChecks?: number;
   /** Snake_case alias for `maxChecks` (0-100, default 30). */
   max_checks?: number;
-  /** How many of the document's claims get a quick verdict (0-100, default 30). */
+  /** How many of the document's claims get an initial assessment (0-100, default 30). */
   maxAssessments?: number;
-  /** The deep-check cap (0-20). */
+  /** The full-verification cap (0-20). */
   maxVerifications?: number;
   /** @deprecated No-op retained for 4.x compatibility; ignored when sending requests. */
   depth?: "standard" | "low";
