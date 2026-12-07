@@ -84,7 +84,7 @@ export {
   verifySignatureAsync,
   isEvent,
 } from "./webhooks.js";
-export { hasScore, isNoPublicRecord } from "./verdicts.js";
+export { hasScore, isFlagged, isNoPublicRecord } from "./verdicts.js";
 export type {
   LenzWebhooksOptions,
   CertificateTimestamped,
@@ -136,15 +136,18 @@ export type {
   Failure,
   Finding,
   FindingStatus,
+  FindingTriage,
   FindingVerdict,
   ReviewFinding,
   ReviewMetadataDifference,
   ReviewRegistered,
   RunProgress,
+  RunResult,
   RunWarning,
   Stats,
   SuggestedEditItem,
   Suggestion,
+  TriageCounts,
   VerifierKind,
   Verdict,
   Escalation,

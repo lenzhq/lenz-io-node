@@ -8,14 +8,18 @@ import {
   LenzValidationError,
   LenzWebhooks,
   isEvent,
+  isFlagged,
   type Check,
   type CheckResult,
   type Finding,
+  type FindingTriage,
   type ReviewFull,
   type ReviewIssues,
   type RunProgress,
+  type RunResult,
   type RunWarning,
   type Stats,
+  type TriageCounts,
 } from "../src/index.js";
 import { withCheckDefaults, withReviewDefaults } from "../src/reviewDefaults.js";
 
@@ -986,6 +990,8 @@ describe("unified progress, stats, and warnings on /check and /review", () => {
     expect(result.progress).toBeNull();
     const stats: Stats | null | undefined = result.stats;
     expect(stats).toEqual({
+      triage: null,
+      completed: 2,
       checked: 2,
       issues: 1,
       failed: 0,
@@ -1033,6 +1039,8 @@ describe("unified progress, stats, and warnings on /check and /review", () => {
     const check = await client.getCheck("chk_partial");
     expect(check.progress).toEqual({ message: "Starting", completed: 0, total: null });
     expect(check.stats).toEqual({
+      triage: null,
+      completed: 0,
       checked: 0,
       issues: 0,
       failed: 0,
@@ -1155,6 +1163,8 @@ describe("unified progress, stats, and warnings on /check and /review", () => {
     expect(c1.warnings).toEqual([]);
     expect(c1.progress).toEqual({ message: "Finishing", completed: 1, total: null });
     expect(c1.stats).toEqual({
+      triage: null,
+      completed: 1,
       checked: 1,
       issues: 0,
       failed: 0,
@@ -1189,6 +1199,8 @@ describe("unified progress, stats, and warnings on /check and /review", () => {
     const outCheck = withCheckDefaults(frozenCheck) as Record<string, unknown>;
     expect(outCheck["progress"]).toEqual({ message: "Running", completed: 1, total: null });
     expect(outCheck["stats"]).toEqual({
+      triage: null,
+      completed: 1,
       checked: 1,
       issues: 0,
       failed: 0,
@@ -1213,6 +1225,8 @@ describe("unified progress, stats, and warnings on /check and /review", () => {
     const outReview = withReviewDefaults(frozenReview) as Record<string, unknown>;
     expect(outReview["progress"]).toEqual({ message: "Running", completed: 1, total: null });
     expect(outReview["stats"]).toEqual({
+      triage: null,
+      completed: 1,
       checked: 1,
       issues: 0,
       failed: 0,
@@ -1260,6 +1274,8 @@ describe("unified progress, stats, and warnings on /check and /review", () => {
     if (isEvent(parsedCheck, "check.completed")) {
       expect(parsedCheck.check.progress).toBeNull();
       expect(parsedCheck.check.stats).toEqual({
+        triage: null,
+        completed: 1,
         checked: 1,
         issues: 0,
         failed: 0,
@@ -1322,6 +1338,8 @@ describe("unified progress, stats, and warnings on /check and /review", () => {
     if (isEvent(parsedReview, "review.completed")) {
       expect(parsedReview.review.progress).toBeNull();
       expect(parsedReview.review.stats).toEqual({
+        triage: null,
+        completed: 1,
         checked: 1,
         issues: 0,
         failed: 0,
@@ -1331,5 +1349,187 @@ describe("unified progress, stats, and warnings on /check and /review", () => {
       });
       expect(parsedReview.review.warnings).toEqual([]);
     }
+  });
+});
+
+describe("server-side triage, run result, and getReview triage filter", () => {
+  it("exposes Finding.triage, Stats.triage/completed, top-level result, and isFlagged()", async () => {
+    const requestedUrls: string[] = [];
+    const triageCounts: TriageCounts = { fix: 1, review: 1, ok: 1, not_checked: 0 };
+    const runResult: RunResult = "issues_found";
+    const client = new Lenz({
+      apiKey: "lenz_test",
+      fetch: async (input) => {
+        requestedUrls.push(String(input));
+        return jsonResponse({
+          review_id: "rev_triage_1",
+          view: "full",
+          status: "completed",
+          result: runResult,
+          outcome: "issues_found",
+          created_at: "2026-10-11T10:00:00Z",
+          completed_at: "2026-10-11T10:01:00Z",
+          language: "en",
+          policy: {
+            verdicts: ["False"],
+            confidence: ["low"],
+            max_verifications: 5,
+            max_assessments: 30,
+          },
+          summary: {
+            claims_selected: 3,
+            claim_limit: 30,
+            claim_limit_exceeded: false,
+            input_truncated: false,
+            assessments: { completed: 3, failed: 0 },
+            verifications: { planned: 0, completed: 0, failed: 0 },
+            issues: 1,
+          },
+          stats: {
+            triage: triageCounts,
+            completed: 3,
+            checked: 3,
+            issues: 1,
+            failed: 0,
+            unchecked: 0,
+            sources: 4,
+            domains: 2,
+          },
+          credits: { charged: 3 },
+          poll_after_seconds: null,
+          findings: [
+            { ...SAMPLE_FACT_FINDING, triage: "fix" satisfies FindingTriage },
+            {
+              ...SAMPLE_CITATION_FINDING,
+              verdict: "Partly supported",
+              is_issue: false,
+              triage: "review" satisfies FindingTriage,
+            },
+          ],
+          issues: [],
+          failures: [],
+          claims: [],
+          failure: null,
+        });
+      },
+    });
+
+    const review = await client.getReview("rev_triage_1", { triage: ["fix", "review"] });
+    expect(requestedUrls).toHaveLength(1);
+    const url = new URL(requestedUrls[0]!);
+    expect(url.pathname).toBe("/api/v1/reviews/rev_triage_1");
+    expect(url.searchParams.getAll("triage")).toEqual(["fix", "review"]);
+    expect(url.searchParams.get("view")).toBeNull();
+
+    expect(review.result).toBe("issues_found");
+    expect(review.stats?.triage).toEqual({ fix: 1, review: 1, ok: 1, not_checked: 0 });
+    expect(review.stats?.completed).toBe(3);
+    expect(review.findings[0]?.triage).toBe("fix");
+    expect(review.findings[1]?.triage).toBe("review");
+
+    expect(isFlagged(review.findings[0])).toBe(true);
+    expect(isFlagged(review.findings[1])).toBe(true);
+    expect(isFlagged({ triage: "ok", is_issue: true })).toBe(false);
+    expect(isFlagged({ triage: "not_checked", is_issue: true })).toBe(false);
+    expect(isFlagged({ triage: null, is_issue: true })).toBe(true);
+    expect(isFlagged({ is_issue: false })).toBe(false);
+    expect(isFlagged(null)).toBe(false);
+    expect(isFlagged(undefined)).toBe(false);
+  });
+
+  it("rejects invalid triage values, non-array triage, and combining view='issues' with triage", async () => {
+    const client = new Lenz({
+      apiKey: "lenz_test",
+      fetch: async () => {
+        throw new Error("should not send");
+      },
+    });
+
+    await expect(
+      client.getReview("rev_1", { triage: ["bad" as FindingTriage] }),
+    ).rejects.toMatchObject({ code: "invalid_argument", param: "triage" });
+
+    await expect(
+      client.getReview("rev_1", { triage: "fix" as unknown as FindingTriage[] }),
+    ).rejects.toMatchObject({ code: "invalid_argument", param: "triage" });
+
+    await expect(
+      client.getReview("rev_1", { view: "issues", triage: ["fix"] } as unknown as {
+        view: "issues";
+      }),
+    ).rejects.toMatchObject({ code: "invalid_argument", param: "triage" });
+
+    await expect(
+      client.getReview("rev_1", { view: "bogus" } as unknown as { view: "full" }),
+    ).rejects.toMatchObject({ code: "invalid_argument", param: "view" });
+  });
+
+  it("handles triage: [], pre-deploy fallback (completed <- checked, result <- outcome), and partial TriageCounts", async () => {
+    const requestedUrls: string[] = [];
+    const client = new Lenz({
+      apiKey: "lenz_test",
+      fetch: async (input) => {
+        requestedUrls.push(String(input));
+        return jsonResponse({
+          review_id: "rev_pre_1",
+          view: "full",
+          status: "completed",
+          outcome: "clean",
+          created_at: "2026-10-11T10:00:00Z",
+          completed_at: "2026-10-11T10:01:00Z",
+          language: "en",
+          policy: {
+            verdicts: ["False"],
+            confidence: ["low"],
+            max_verifications: 5,
+            max_assessments: 30,
+          },
+          summary: {
+            claims_selected: 2,
+            claim_limit: 30,
+            claim_limit_exceeded: false,
+            input_truncated: false,
+            assessments: { completed: 2, failed: 0 },
+            verifications: { planned: 0, completed: 0, failed: 0 },
+            issues: 0,
+          },
+          stats: { checked: 2, issues: 0, failed: 0, unchecked: 0, sources: 1, domains: 1 },
+          credits: { charged: 2 },
+          poll_after_seconds: null,
+          findings: [SAMPLE_CITATION_FINDING],
+          issues: [],
+          failures: [],
+          claims: [],
+          failure: null,
+        });
+      },
+    });
+
+    const rev = await client.getReview("rev_pre_1", { triage: [] });
+    const url = new URL(requestedUrls[0]!);
+    expect(url.search).toBe("");
+    expect(rev.result).toBe("clean");
+    expect(rev.stats?.completed).toBe(2);
+    expect(rev.stats?.triage).toBeNull();
+    expect(rev.findings[0]?.triage).toBeNull();
+
+    // Partial/null TriageCounts keys default to 0
+    const normalized = withCheckDefaults({
+      check_id: "chk_partial_triage",
+      verifier: "fact",
+      status: "completed",
+      outcome: "needs_review",
+      stats: {
+        triage: { fix: 1, review: null },
+        checked: 2,
+        issues: 1,
+        failed: 0,
+        unchecked: 0,
+      },
+      findings: [],
+    }) as unknown as CheckResult;
+    expect(normalized.result).toBe("needs_review");
+    expect(normalized.stats?.completed).toBe(2);
+    expect(normalized.stats?.triage).toEqual({ fix: 1, review: 0, ok: 0, not_checked: 0 });
   });
 });

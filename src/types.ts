@@ -2251,11 +2251,30 @@ export interface CitationFindingDetail extends RawBody {
   hint: string | null;
 }
 
+/** Server-classified action bucket for a {@link Finding}. */
+export type FindingTriage = "fix" | "review" | "ok" | "not_checked";
+
+/** Five-value run-level result on `/review`, `GET /reviews`, `/check`, and `/citecheck`. */
+export type RunResult = "clean" | "needs_review" | "issues_found" | "incomplete" | "unchecked";
+
+/** Counts of findings per server triage bucket on {@link Stats}. */
+export interface TriageCounts extends RawBody {
+  fix: number;
+  review: number;
+  ok: number;
+  not_checked: number;
+}
+
 /** One verification finding produced by running a verifier (`fact`, `citation`, `math`, `visual`, `logic`) on a statement. */
 export interface Finding extends RawBody {
   index: number;
   verifier: VerifierKind;
   status: FindingStatus;
+  /** Server-classified action bucket (`"fix" | "review" | "ok" | "not_checked"`). */
+  triage?: FindingTriage | null;
+  /**
+   * @deprecated Read `triage` (or use `isFlagged(finding)`).
+   */
   is_issue: boolean;
   statement: string | null;
   positions: Position[] | null;
@@ -2301,9 +2320,19 @@ export interface RunProgress extends RawBody {
  * verifier-agnostic counts.
  */
 export interface Stats extends RawBody {
-  /** Total statements and citations checked. */
+  /** Counts of findings per server triage bucket (`fix`, `review`, `ok`, `not_checked`). */
+  triage?: TriageCounts | null;
+  /** Total statements and citations completed. */
+  completed?: number;
+  /**
+   * Total statements and citations checked.
+   * @deprecated Read `completed`.
+   */
   checked: number;
-  /** Findings flagged as issues (`is_issue === true`). */
+  /**
+   * Findings flagged as issues (`is_issue === true`).
+   * @deprecated Read `triage`.
+   */
   issues: number;
   /** Checks that failed before reaching a verdict. */
   failed: number;
@@ -2336,7 +2365,12 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
   review_id: string;
   view: "full" | "issues";
   status: ReviewStatus;
-  /** `null` until terminal. */
+  /** `null` until terminal. Five-value run result: `clean`, `needs_review`, `issues_found`, `incomplete`, or `unchecked`. */
+  result?: RunResult | null;
+  /**
+   * `null` until terminal.
+   * @deprecated Read `result`.
+   */
   outcome: ReviewOutcome | null;
   created_at: string;
   completed_at: string | null;
@@ -2435,6 +2469,11 @@ export interface ReviewIssues extends ReviewEnvelope {
 export interface ReviewListItem extends RawBody {
   review_id: string;
   status: ReviewStatus;
+  /** `null` until terminal. Five-value run result. */
+  result?: RunResult | null;
+  /**
+   * @deprecated Read `result`.
+   */
   outcome: ReviewOutcome | null;
   created_at: string;
   completed_at: string | null;
@@ -2571,8 +2610,13 @@ export interface ReviewInput {
 export type ReviewOptions = ReviewInput;
 
 export interface GetReviewOptions {
-  /** `"issues"` drops `claims[]`. Default `"full"`. */
+  /**
+   * `"issues"` drops `claims[]`. Default `"full"`.
+   * @deprecated Use `triage` (e.g. `{ triage: ["fix", "review"] }`) to filter `findings[]`.
+   */
   view?: "full" | "issues";
+  /** Filter `findings[]` to the given triage buckets (cannot be combined with `view: "issues"`). */
+  triage?: readonly FindingTriage[];
 }
 
 // ── Citation check (`POST /citecheck`, `GET /citechecks/{citecheck_id}`) ──
@@ -2718,9 +2762,12 @@ export type CitecheckStatus = "queued" | "checking" | "completed" | "failed" | "
 export interface Citecheck extends RawBody, ResponseMeta {
   citecheck_id: string;
   status: CitecheckStatus;
+  /** `null` until terminal. Five-value run result. */
+  result?: RunResult | null;
   /**
    * `null` until terminal. `incomplete`: a citation could not be checked
    * for a reason of ours.
+   * @deprecated Read `result`.
    */
   outcome: ReviewOutcome | null;
   created_at: string;
@@ -3038,6 +3085,11 @@ export interface CheckResult extends RawBody, ResponseMeta {
   check_id: string;
   verifier: VerifierKind;
   status: CheckStatus;
+  /** `null` until terminal. Five-value run result. */
+  result?: RunResult | null;
+  /**
+   * @deprecated Read `result`.
+   */
   outcome: ReviewOutcome | null;
   created_at: string;
   completed_at: string | null;

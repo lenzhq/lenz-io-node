@@ -1423,6 +1423,8 @@ describe("review progress, stats, and warnings", () => {
     const full = await client.getReview("rev_1");
     expect(full.progress).toBeNull();
     expect(full.stats).toEqual({
+      triage: null,
+      completed: 6,
       checked: 6,
       issues: 2,
       failed: 0,

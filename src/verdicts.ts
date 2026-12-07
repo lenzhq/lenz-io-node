@@ -24,3 +24,17 @@ export function hasScore<T extends { lenz_score?: number | null }>(
 ): v is T & { lenz_score: number } {
   return typeof v?.lenz_score === "number";
 }
+
+/**
+ * `true` when a finding needs attention (`triage` is `"fix"` or `"review"`).
+ * Falls back to `is_issue` on payloads from older servers that omit `triage`.
+ */
+export function isFlagged(
+  finding: { triage?: string | null; is_issue?: boolean } | null | undefined,
+): boolean {
+  if (!finding) return false;
+  if (finding.triage !== undefined && finding.triage !== null) {
+    return finding.triage === "fix" || finding.triage === "review";
+  }
+  return Boolean(finding.is_issue);
+}

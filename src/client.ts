@@ -101,6 +101,7 @@ import type {
   CheckOptions,
   CheckResult,
   ExportReviewOptions,
+  FindingTriage,
   GetReviewOptions,
   GetStatusOptions,
   RequestOptions,
@@ -447,7 +448,10 @@ interface SendOptions {
   json?: unknown;
   body?: unknown;
   responseType?: "json" | "bytes";
-  query?: Record<string, string | number | boolean | undefined>;
+  query?: Record<
+    string,
+    string | number | boolean | readonly (string | number | boolean)[] | undefined
+  >;
   headers?: Record<string, string>;
   authRequired?: boolean;
   /** Per-call override of the client's `timeoutMs` (each attempt's AbortController). */
@@ -3625,12 +3629,15 @@ export class Lenz {
   getReview(reviewId: string): Promise<Result<ReviewFull>>;
   getReview(
     reviewId: string,
-    opts: { view: "issues" } & RequestOptions,
+    opts: { view: "issues"; triage?: undefined } & RequestOptions,
   ): Promise<Result<ReviewIssues>>;
-  getReview(reviewId: string, opts: { view: "full" } & RequestOptions): Promise<Result<ReviewFull>>;
   getReview(
     reviewId: string,
-    opts: { view?: undefined } & RequestOptions,
+    opts: { view: "full"; triage?: readonly FindingTriage[] } & RequestOptions,
+  ): Promise<Result<ReviewFull>>;
+  getReview(
+    reviewId: string,
+    opts: { view?: undefined; triage?: readonly FindingTriage[] } & RequestOptions,
   ): Promise<Result<ReviewFull>>;
   getReview(
     reviewId: string,
@@ -3910,6 +3917,7 @@ export class Lenz {
             check_id: named,
             verifier: (body["verifier"] as CheckResult["verifier"]) ?? "fact",
             status: "queued",
+            result: null,
             outcome: null,
             created_at: "",
             completed_at: null,
@@ -4083,10 +4091,50 @@ export class Lenz {
     transport: Partial<SendOptions> = {},
   ): Promise<ReviewFull | ReviewIssues> {
     const id = requirePathId("getReview", "review_id", reviewId);
+    if (opts.view !== undefined && opts.view !== "full" && opts.view !== "issues") {
+      throw argumentError(
+        `getReview(): view must be "full" or "issues" (got ${JSON.stringify(opts.view)}).`,
+        "invalid_argument",
+        "view",
+      );
+    }
+    const validTriage = new Set(["fix", "review", "ok", "not_checked"]);
+    let triageList: string[] | undefined;
+    if (opts.triage !== undefined) {
+      if (!Array.isArray(opts.triage)) {
+        throw argumentError(
+          'getReview(): triage must be an array of "fix", "review", "ok", or "not_checked".',
+          "invalid_argument",
+          "triage",
+        );
+      }
+      triageList = [];
+      for (const item of opts.triage) {
+        if (typeof item !== "string" || !validTriage.has(item)) {
+          throw argumentError(
+            `getReview(): triage values must be "fix", "review", "ok", or "not_checked" (got ${JSON.stringify(item)}).`,
+            "invalid_argument",
+            "triage",
+          );
+        }
+        triageList.push(item);
+      }
+      if (triageList.length > 0 && opts.view === "issues") {
+        throw argumentError(
+          'getReview(): cannot combine view: "issues" with triage.',
+          "invalid_argument",
+          "triage",
+        );
+      }
+      if (triageList.length === 0) triageList = undefined;
+    }
+    const query: SendOptions["query"] = {};
+    if (opts.view && opts.view !== "full") query["view"] = opts.view;
+    if (triageList) query["triage"] = triageList;
     const body = await this.request<ReviewFull | ReviewIssues>({
       method: "GET",
       path: `/reviews/${id}`,
-      query: opts.view && opts.view !== "full" ? { view: opts.view } : undefined,
+      query: Object.keys(query).length > 0 ? query : undefined,
       ...transport,
     });
     return keepRaw(body, withReviewDefaults(body, aliasesOn(this)));
@@ -5549,7 +5597,13 @@ export class Lenz {
     const url = new URL(`${this.baseUrl}${opts.path}`);
     if (opts.query) {
       for (const [k, v] of Object.entries(opts.query)) {
-        if (v !== undefined && v !== "" && v !== null) {
+        if (Array.isArray(v)) {
+          for (const item of v) {
+            if (item !== undefined && item !== "" && item !== null) {
+              url.searchParams.append(k, String(item));
+            }
+          }
+        } else if (v !== undefined && v !== "" && v !== null) {
           url.searchParams.set(k, String(v));
         }
       }
