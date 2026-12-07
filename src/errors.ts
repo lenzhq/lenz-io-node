@@ -315,7 +315,7 @@ export class LenzQuotaExceededError extends LenzError {
   private static warnCreditsRemaining(): void {
     if (LenzQuotaExceededError.warnedCreditsRemaining) return;
     LenzQuotaExceededError.warnedCreditsRemaining = true;
-    // eslint-disable-next-line no-console
+
     console.warn(
       "[lenz-io] creditsRemaining is deprecated and will be removed in a future major release; " +
         "use `remaining`, which is null when the server didn't report a " +
@@ -851,7 +851,7 @@ const GONE_410: StatusEntry = {
 const GONE_FIX =
   "Its account's retention period removed it. A certificate issued for it is still available.";
 
-/** `POST /verify/{task_id}/cancel` on a review's deep check: retrying cannot succeed. */
+/** `POST /verify/{task_id}/cancel` on a review's verification: retrying cannot succeed. */
 const USE_REVIEW_CANCEL_FIX =
   "Cancel the review that started this task instead: client.cancelReview(reviewId).";
 

@@ -146,7 +146,7 @@ export interface CertificateTimestamped extends WebhookEventBase {
  * `review` is the whole review (`view: "full"`), exactly as
  * `client.getReview` returns it. **Dedupe on `eventId`**: it is stable for
  * the review and event across every retry, while `attempt` changes. A
- * review's own deep checks fire no `verification.*` events.
+ * review's own verifications fire no `verification.*` events.
  *
  * `taskId` is the delivery's identity, not a task you can poll on
  * `/verify/status`; read the review with `client.getReview(reviewId)`. In the

@@ -243,7 +243,7 @@ function isNewVerification(v: unknown): v is Obj {
   return isObj(v) && has(v, "completed_at") && !has(v, "modified_at");
 }
 
-/** A verification (detail, list item, a review's deep check, a webhook result). */
+/** A verification (detail, list item, a review's verification, a webhook result). */
 export function normalizeVerification(v: unknown, _unsent = false): unknown {
   if (!isNewVerification(v)) return v;
   return { ...v, modified_at: legacyModifiedAt(v["created_at"], v["completed_at"]) };
@@ -803,7 +803,7 @@ function normalizeCitationRows(b: Obj): void {
   update(b, "citation_failures", mapList(withFailure));
 }
 
-/** A review's quick check on one claim. */
+/** A review's assessment on one claim. */
 function normalizeReviewAssessment(a: unknown): unknown {
   if (!isObj(a)) return a;
   const out = withFailure(a) as Obj;
@@ -859,7 +859,7 @@ export function normalizeReview(body: unknown): unknown {
       isObj(f) && f["stage"] === "verification" ? withVerificationFailure(f) : withFailure(f),
     ),
   );
-  // Issues are what the deep checks found.
+  // Issues are what the verifications found.
   update(b, "issues", mapList(withVerificationFailure));
   update(
     b,

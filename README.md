@@ -926,14 +926,14 @@ person; fall through on a code you do not know.
 
 | Where it used to read                                                   | It reads now                                                                                |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `timeout` (an `assess` row, a review's quick check, a citation row)     | `upstream_unavailable`, retryable                                                           |
+| `timeout` (an `assess` row, a review's assessment, a citation row)      | `upstream_unavailable`, retryable                                                           |
 | `framing_failed` (an `assess` row, or its single-claim 502)             | `internal`, not retryable                                                                   |
 | `assessment_failed` (a review)                                          | `upstream_unavailable` when every row ran out of time or a provider failed, else `internal` |
 | `citation_check_failed`                                                 | `internal`                                                                                  |
 | `invalid_input` on a review of a link                                   | `page_unreadable`                                                                           |
 | `extraction_failed` (the 502 of `/extract`, and of its unreadable link) | `internal` (502); an unreadable link is a 422 `page_unreadable`                             |
 
-The deprecated `error_code` of an `assess` row and of a review's quick check
+The deprecated `error_code` of an `assess` row and of a review's assessment
 carries the same code. A server still on the `2026-05-13` shape keeps the old
 codes, and this SDK does not read its successful answers
 (`LenzApiVersionError`).

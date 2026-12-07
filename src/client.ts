@@ -3469,7 +3469,7 @@ export class Lenz {
    * Idempotency-Key and is retried like any other request.
    *
    * Throws {@link LenzNotFoundError} (404) for a task that does not exist, is
-   * not yours, or was started on the website. A review's deep check cannot be
+   * not yours, or was started on the website. A review's verification cannot be
    * cancelled on its own: the API answers 409 with code `use_review_cancel`
    * (a {@link LenzError}, not retryable); stop the review with
    * {@link Lenz.cancelReview} instead. Throws {@link LenzAPIError} when a 200
@@ -4093,7 +4093,7 @@ export class Lenz {
   }
 
   /**
-   * Stop a review, including the deep checks it started. Returns the review
+   * Stop a review, including the verifications it started. Returns the review
    * as it stands afterwards (the full view, as `getReview` returns it):
    * `status: "cancelled"`, or unchanged (`completed`, `failed`) when it had
    * already ended. Cancelling again is safe, so the call sends no
