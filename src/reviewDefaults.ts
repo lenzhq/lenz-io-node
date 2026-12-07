@@ -31,8 +31,22 @@ function normalizeRunProgressDefaults(progress: Record<string, unknown>): Record
   return p;
 }
 
+function normalizeTriageCountsDefaults(triage: Record<string, unknown>): Record<string, unknown> {
+  const t = { ...triage };
+  for (const k of ["fix", "review", "ok", "not_checked"]) {
+    if (t[k] === undefined || t[k] === null) t[k] = 0;
+  }
+  return t;
+}
+
 function normalizeStatsDefaults(stats: Record<string, unknown>): Record<string, unknown> {
   const s = { ...stats };
+  if (s["completed"] === undefined && s["checked"] !== undefined) s["completed"] = s["checked"];
+  if (s["triage"] === undefined) {
+    s["triage"] = null;
+  } else if (isObject(s["triage"])) {
+    s["triage"] = normalizeTriageCountsDefaults(s["triage"]);
+  }
   if (s["sources"] === undefined) s["sources"] = null;
   if (s["domains"] === undefined) s["domains"] = null;
   return s;
@@ -48,6 +62,9 @@ function normalizeWarningsDefaults(warnings: unknown[]): unknown[] {
 }
 
 function fillRunMetaDefaults(b: Record<string, unknown>): void {
+  if (b["result"] === undefined && b["outcome"] !== undefined) {
+    b["result"] = b["outcome"];
+  }
   if (isObject(b["progress"])) {
     b["progress"] = normalizeRunProgressDefaults(b["progress"]);
   }
@@ -66,6 +83,7 @@ function normalizeFindingsDefaults(findings: unknown[]): unknown[] {
     if (!isObject(f)) return f;
     let row: Record<string, unknown> = { ...f };
     for (const k of [
+      "triage",
       "statement",
       "positions",
       "verdict",
@@ -132,6 +150,7 @@ export function withCitecheckDefaults<T>(body: T, legacyAliases = true): T {
   const b: Record<string, unknown> = { ...normalized };
   for (const key of ["citations", "citation_issues", "citation_failures"]) b[key] ??= [];
   if (b["more_citations"] === undefined) b["more_citations"] = null;
+  if (b["result"] === undefined && b["outcome"] !== undefined) b["result"] = b["outcome"];
   return b as T;
 }
 
@@ -244,6 +263,9 @@ export function withReviewListItemDefaults<T>(body: T, legacyAliases = true): T 
   if (!legacyAliases) return body;
   if (!body || typeof body !== "object" || Array.isArray(body)) return body;
   const b = { ...(normalizeReviewListItem(body) as Record<string, unknown>) };
+  if (b["result"] === undefined && b["outcome"] !== undefined) {
+    b["result"] = b["outcome"];
+  }
   if (isObject(b["stats"])) {
     b["stats"] = normalizeStatsDefaults(b["stats"]);
   }

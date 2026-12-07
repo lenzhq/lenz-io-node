@@ -554,6 +554,8 @@ describe("Review list item normalization & defaults", () => {
     const res = await client.listReviews();
     const s0: Stats | null | undefined = res.items[0]!.stats;
     expect(s0).toEqual({
+      triage: null,
+      completed: 8,
       checked: 8,
       issues: 2,
       failed: 1,
@@ -562,6 +564,8 @@ describe("Review list item normalization & defaults", () => {
       domains: null,
     });
     expect(res.items[1]!.stats).toEqual({
+      triage: null,
+      completed: 3,
       checked: 3,
       issues: 0,
       failed: 0,
@@ -579,6 +583,8 @@ describe("Review list item normalization & defaults", () => {
     });
     const aliasedItem = withReviewListItemDefaults(frozenItem, true) as Record<string, unknown>;
     expect(aliasedItem["stats"]).toEqual({
+      triage: null,
+      completed: 3,
       checked: 3,
       issues: 0,
       failed: 0,
