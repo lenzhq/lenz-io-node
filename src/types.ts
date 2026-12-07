@@ -13,7 +13,7 @@
  * Vocabulary (applies across every claim-shaped response):
  *   - claim       : string         — the framed claim text
  *   - verdict     : string         — "True" | "Mostly True" | "Mixed" | "Mostly False" | "False";
- *                                    a deep check can also read "No Public Record" (see `VerificationVerdict`);
+ *                                    a verification can also read "No Public Record" (see `VerificationVerdict`);
  *                                    "Error" is only a failed /assess row's legacy placeholder
  *   - confidence  : string         — "high" | "medium" | "low" (categorical)
  *   - lenz_score  : number | null  — integer 1–10 (deep / list; /assess omits); null on "No Public Record"
@@ -618,7 +618,7 @@ export interface AssessClaim extends RawBody {
    * `upstream_unavailable`, `internal`, an open set; resend a row when
    * `retryable` is true), `detail`, `hint`, `failure_class`, `retryable`,
    * `docs_url`. `null` on a row with a verdict. Fields the server did not
-   * send read `null`. A quick check whose reviewers did not reach an answer
+   * send read `null`. An assessment whose reviewers did not reach an answer
    * is a failed row (free, `upstream_unavailable`, retryable), never a
    * `"No Public Record"` row.
    */
@@ -639,7 +639,7 @@ export interface AssessClaim extends RawBody {
   /** @deprecated Always null. Kept so code that reads it keeps working. */
   dissent?: string | null;
   /**
-   * The pages the reviewers looked at while assessing the claim, as title and
+   * The pages consulted for the claim, as title and
    * link. `[]` when there is nothing to show and on a failed row; absent on a
    * response replayed from before the API added it, so read it as
    * `row.searched_pages ?? []`. What the pages say has not been checked: for
@@ -652,7 +652,7 @@ export interface AssessClaim extends RawBody {
    * `"Mostly False"` with high confidence. `null` when not requested,
    * outside that, or when there was no correction to write; absent on a
    * response replayed from before the API added it, so read it as
-   * `row.suggested_rewrite ?? null`. Written from the quick check's reasoning
+   * `row.suggested_rewrite ?? null`. Written from the assessment's reasoning
    * and not itself verified: review it, or run it through `verify`, before
    * using it.
    */
@@ -702,7 +702,7 @@ export interface AssessClaim extends RawBody {
  * Output of `POST /assess`.
  *
  * Single form (`claim`): `claims` is one entry per claim found in the
- * input — up to 20, at 1 credit each. A text that makes more claims than one
+ * input — up to 20, at 1 check each. A text that makes more claims than one
  * call checks gets its most check-worthy 20 checked and the rest listed in
  * `more_claims`, unchecked and free: send them back with `assess({ claims })`,
  * 20 a call, to check them. `failure` is set when the input holds no checkable
@@ -1556,8 +1556,8 @@ export type VerdictLabel = "True" | "Mostly True" | "Mixed" | "Mostly False" | "
 export type ConfidenceBand = "low" | "medium" | "high";
 
 /**
- * A verdict as read on an assess row or a review's quick check: one of the
- * five labels, `"No Public Record"` (a completed quick check that found no
+ * A verdict as read on an assess row or a review's assessment: one of the
+ * five labels, `"No Public Record"` (a completed assessment that found no
  * public record that would show the claim: a `confidence` of `"medium"` or
  * `"low"`, never `"high"`, and no score), or `"Error"` on a failed assess row
  * (deprecated: read `status`). Fields typed with it also take any other string
@@ -1566,12 +1566,12 @@ export type ConfidenceBand = "low" | "medium" | "high";
 export type Verdict = VerificationVerdict | "Error";
 
 /**
- * A deep check's verdict: one of the five labels, or `"No Public Record"`, a
+ * A verification's verdict: one of the five labels, or `"No Public Record"`, a
  * completed check whose sources do not settle the claim (that does not make
  * it false). Such a check has `lenz_score: null` and a `confidence` band
  * string, and is an issue in a review (with no suggested edit). `VerdictLabel` is
  * unchanged: it
- * stays the five labels a quick check, a filter or a review rule names.
+ * stays the five labels an assessment, a filter or a review rule names.
  */
 export type VerificationVerdict = VerdictLabel | "No Public Record";
 
@@ -1608,7 +1608,7 @@ export type CitationVerdict =
 export type FindingVerdict = AccuracyVerdict | CitationVerdict;
 
 /**
- * Where a review stands. `verifying` is skipped when no deep check was
+ * Where a review stands. `verifying` is skipped when no verification was
  * planned; `completed`, `failed` and `cancelled` are terminal (`cancelled`: it
  * was stopped elsewhere; the original API shape says `failed` with failure
  * class `cancelled`).
@@ -1625,12 +1625,12 @@ export type ReviewStatus =
  * The one field to branch on once a review is terminal (`null` before):
  *
  * - `clean` — every selected claim was assessed, none is an issue, and every
- *   planned deep check completed. It covers the claims the review selected,
+ *   planned verification completed. It covers the claims the review selected,
  *   at the depth the policy chose.
  * - `issues_found` — at least one claim's final verdict is `False`,
- *   `Mostly False` or `Mixed`, or a completed deep check read
+ *   `Mostly False` or `Mixed`, or a completed verification read
  *   `"No Public Record"` (an issue too, with no suggested edit).
- * - `incomplete` — an assessment or a planned deep check failed.
+ * - `incomplete` — an assessment or a planned verification failed.
  * - `unchecked` — the review failed before assessing anything (no claim in
  *   the draft, not enough credits, an outage, an unreadable input).
  *
@@ -1641,10 +1641,10 @@ export type ReviewStatus =
 export type ReviewOutcome = "clean" | "issues_found" | "incomplete" | "unchecked";
 
 /**
- * Why a claim did or did not get a deep check. `not_selected`: no rule
- * matched. `planned`: it got one. `cap`: a rule matched but
+ * Why a claim did or did not escalate to full verification. `not_selected`: no rule
+ * matched. `planned`: full verification was planned. `cap`: a rule matched but
  * `maxVerifications` was reached. `credits`: the balance ran out.
- * `account_cap`: the account's allowance of running deep checks was reached.
+ * `account_cap`: the account's allowance of running verifications was reached.
  */
 export type EscalationDisposition =
   | "not_selected"
@@ -1656,7 +1656,7 @@ export type EscalationDisposition =
 
 /** The escalation policy as the review resolved it (defaults filled in). */
 export interface EscalationPolicy extends RawBody {
-  /** Quick verdicts that get a deep check. The default list includes `"No Public Record"`. */
+  /** Assessment verdicts that escalate to full verification. The default list includes `"No Public Record"`. */
   verdicts: VerificationVerdict[];
   confidence: ConfidenceBand[];
   max_verifications: number;
@@ -1674,7 +1674,7 @@ export interface EscalationPolicy extends RawBody {
   suggest_edits: boolean;
 }
 
-/** Why a claim did or did not get a deep check. */
+/** Why a claim did or did not escalate to full verification. */
 export interface Escalation extends RawBody {
   /**
    * Which rules matched: `verdict`, `confidence`, both, or none. When
@@ -1792,15 +1792,15 @@ export interface ReviewSummary extends RawBody {
 export interface ReviewCredits extends RawBody {
   /**
    * Net credits this review cost the account, its citation checks included.
-   * Authoritative once no deep check or citation check is running; read it
+   * Authoritative once no verification or citation check is running; read it
    * at `completed`.
    */
   charged: number;
 }
 
-/** The one answer to read for a claim: a completed deep check overrides the quick one. */
+/** The one answer to read for a claim: a completed verification overrides the assessment. */
 export interface ReviewResult extends RawBody {
-  /** `"No Public Record"` only from a completed deep check; it is an issue. */
+  /** `"No Public Record"` from a completed check is an issue. */
   verdict: VerificationVerdict | "Error";
   confidence: ConfidenceBand | null;
   source: "assessment" | "verification";
@@ -1808,7 +1808,7 @@ export interface ReviewResult extends RawBody {
   is_issue: boolean;
 }
 
-/** The quick check (`/assess`) on one claim. */
+/** The initial assessment (`/assess`) on one claim. */
 export interface ReviewAssessment extends RawBody {
   status: "pending" | "running" | "completed" | "failed";
   /** `"No Public Record"`: no score, `confidence` `"medium"` or `"low"`. */
@@ -1819,13 +1819,13 @@ export interface ReviewAssessment extends RawBody {
   /** @deprecated Always null. Kept so code that reads it keeps working. */
   dissent: string | null;
   /**
-   * The pages the quick check's reviewers looked at, as on an `/assess` row
+   * The pages consulted for the assessment, as on an `/assess` row
    * (`AssessClaim.searched_pages`). `[]` when there is nothing to show, and
    * on a body from an API that predates the field (read with the default
    * `legacyAliases`; as sent, it may be absent).
    */
   searched_pages?: SearchedPage[];
-  /** Set when the quick check served an existing deep verdict. */
+  /** Set when the assessment served an existing verification verdict. */
   verification_url: string | null;
   /**
    * @deprecated Read `failure.code`. On a failed assessment, as on `/assess`
@@ -1845,7 +1845,7 @@ export interface ReviewAssessment extends RawBody {
   hint: string | null;
   /**
    * With `suggestEdits: true`: the claim with its wrong part corrected, from
-   * the quick check's reasoning, when it found the claim `"False"` or
+   * the assessment's reasoning, when it found the claim `"False"` or
    * `"Mostly False"` with high confidence. `null` otherwise, and on a body
    * from an API that predates the field. Not itself verified: review it, or
    * run it through `verify`, before using it.
@@ -1854,7 +1854,7 @@ export interface ReviewAssessment extends RawBody {
   failure: ReviewFailureBlock | null;
 }
 
-/** The deep check (`/verify`) on one claim. */
+/** The full verification (`/verify`) on one claim. */
 export interface ReviewVerification extends RawBody {
   status: "processing" | "completed" | "failed";
   /**
@@ -1871,7 +1871,7 @@ export interface ReviewVerification extends RawBody {
   visibility: string | null;
   /** EFFECTIVE: a cache hit may serve `standard` for a `low` request. */
   depth: string | null;
-  /** `"No Public Record"` when the deep check found no public record; `lenz_score` is then `null`. */
+  /** `"No Public Record"` when the verification found no public record; `lenz_score` is then `null`. */
   verdict: VerificationVerdict | null;
   confidence: ConfidenceBand | null;
   lenz_score: number | null;
@@ -1880,7 +1880,7 @@ export interface ReviewVerification extends RawBody {
   suggested_rewrite: string | null;
   warnings: string[];
   created_at: string | null;
-  /** When the deep check finished. */
+  /** When the verification finished. */
   completed_at?: string | null;
   /** @deprecated Read `completed_at`. See `Verification.modified_at`. */
   modified_at: string | null;
@@ -1889,7 +1889,7 @@ export interface ReviewVerification extends RawBody {
   /** The verification's page on lenz.io. */
   url: string | null;
   failure: ReviewFailureBlock | null;
-  /** Compact summary of how the deep check reached its verdict, or `null` when unavailable. */
+  /** Compact summary of how the verification reached its verdict, or `null` when unavailable. */
   trace?: VerificationTrace | null;
 }
 
@@ -1913,8 +1913,8 @@ export interface SuggestedEdit extends RawBody {
 
 /**
  * The smallest edits to the draft that make it say what the claim's
- * `suggested_rewrite` says (the deep check's, or the quick check's on a
- * claim that stayed on the quick verdict), in the draft's own language
+ * `suggested_rewrite` says (the verification's, or the assessment's on a
+ * claim that stayed on the initial verdict), in the draft's own language
  * (`review({ suggestEdits: true })`). `status` is `"pending"` while they are
  * computed (`edits` is `null`; keep polling) and `"completed"` once settled,
  * which includes settling on none (`edits` is `[]`: no edit could be made
@@ -1943,17 +1943,17 @@ export interface ReviewClaim extends RawBody {
    * `null` too.
    */
   positions: Position[] | null;
-  /** `null` while the quick check runs, and on a failed one. */
+  /** `null` while the assessment runs, and on a failed one. */
   result: ReviewResult | null;
   assessment: ReviewAssessment;
   /** `null` on a failed assessment. */
   escalation: Escalation | null;
-  /** `null` unless a deep check was planned. */
+  /** `null` unless a verification was planned. */
   verification: ReviewVerification | null;
   /**
    * The claim's suggested edits to the draft (`review({ suggestEdits: true })`).
    * `null` when not asked, when the claim got no suggested rewrite from a
-   * completed deep check or its quick check, when its passage is not in a supported language or could not be
+   * completed verification or its assessment, when its passage is not in a supported language or could not be
    * placed, once a zero-retention draft is gone, and from an API that
    * predates the field.
    */
@@ -1962,13 +1962,13 @@ export interface ReviewClaim extends RawBody {
 
 /**
  * A claim whose final verdict is `False`, `Mostly False`, `Mixed` or (a
- * completed deep check) `"No Public Record"`. Until
+ * completed check) `"No Public Record"`. Until
  * the review is `completed` the list can still change.
  */
 export interface ReviewIssue extends RawBody {
   claim_index: number;
   claim: string | null;
-  /** The deep check's reading of the claim, when it differs from `claim`. */
+  /** The verification's reading of the claim, when it differs from `claim`. */
   verified_claim: string | null;
   /** `"No Public Record"` is an issue too; it has no `suggested_rewrite`. */
   verdict: VerificationVerdict;
@@ -1980,16 +1980,16 @@ export interface ReviewIssue extends RawBody {
   verification_status: "processing" | "completed" | "failed" | null;
   verification_url: string | null;
   url: string | null;
-  /** Why the row did or did not get a deep check. */
+  /** Why the row did or did not escalate to full verification. */
   escalation: Escalation | null;
-  /** Set on a deep-checked row. */
+  /** Set on a verified row. */
   key_finding: string | null;
-  /** The quick check's reasoning; may be `null`. */
+  /** The assessment's reasoning; may be `null`. */
   rationale: string | null;
   /**
-   * The claim rewritten to fit what the check found: the deep check's when
+   * The claim rewritten to fit what the check found: the verification's when
    * the claim has one, otherwise, when the review asked for suggested edits,
-   * the quick check's (for a claim found `"False"` or `"Mostly False"` with
+   * the assessment's (for a claim found `"False"` or `"Mostly False"` with
    * high confidence); `source` says which check it came from. `null` when
    * neither suggested one.
    *
@@ -1997,7 +1997,7 @@ export interface ReviewIssue extends RawBody {
    * before you use it.
    */
   suggested_rewrite: string | null;
-  /** The deep check's failure, when it failed. */
+  /** The verification's failure, when it failed. */
   failure: ReviewFailureBlock | null;
   /** A copy of its claim row's `suggested_edits`. */
   suggested_edits: SuggestedEdits | null;
@@ -2491,12 +2491,12 @@ export interface ReviewInput {
    */
   text: string;
   /**
-   * Quick-check labels that get a deep check. Default
+   * Assessment labels that escalate to full verification. Default
    * `["False", "Mostly False", "Mixed", "No Public Record"]`; `[]` means no
    * label rule.
    */
   verdicts?: VerificationVerdict[];
-  /** Quick-check confidence bands that get a deep check. Default `["low"]`; `[]` means no band rule. */
+  /** Assessment confidence bands that escalate to full verification. Default `["low"]`; `[]` means no band rule. */
   confidence?: ConfidenceBand[];
   /**
    * How many of the draft's statements, most check-worthy first, to fact-check
@@ -2507,12 +2507,12 @@ export interface ReviewInput {
   /** Snake_case alias for `maxChecks` (0-100, default 30). */
   max_checks?: number;
   /**
-   * How many of the draft's claims, most check-worthy first, get a quick
-   * verdict (0-100). Default 30; `0` checks no claim (with `maxCitations`:
+   * How many of the draft's claims, most check-worthy first, get an initial
+   * assessment (0-100). Default 30; `0` checks no claim (with `maxCitations`:
    * a review of the draft's citations only).
    */
   maxAssessments?: number;
-  /** The deep-check cap (0-20). Default 5; `0` makes an assess-only review. */
+  /** The full-verification cap (0-20). Default 5; `0` makes an assess-only review. */
   maxVerifications?: number;
   /** @deprecated No-op retained for 4.x compatibility; ignored when sending requests. */
   depth?: "standard" | "low";
@@ -2525,8 +2525,8 @@ export interface ReviewInput {
    */
   maxCitations?: number;
   /**
-   * Also return, for each claim with a suggested rewrite (from its deep
-   * check, or from its quick check when it stayed on the quick verdict), the
+   * Also return, for each claim with a suggested rewrite (from its verification,
+   * or from its assessment when it stayed on the initial verdict), the
    * smallest edits to the draft that make it say what the rewrite says, in
    * the draft's own language (`ReviewClaim.suggested_edits`, copied on its
    * issue). No extra credits; the review completes once they are settled.
@@ -2546,7 +2546,7 @@ export interface ReviewInput {
    * that URL.
    */
   webhookUrl?: string | null;
-  /** Applied to every deep check. Default `"private"`. */
+  /** Applied to every escalated verification. Default `"private"`. */
   visibility?: "private" | "unlisted";
   /**
    * Send an `Idempotency-Key` so a retry after a network drop or a client
@@ -2813,7 +2813,7 @@ export interface ReviewAndWaitOptions {
   cancelOnAbort?: boolean;
 }
 
-/** Options configuring how claims and citations are escalated for deep checks in `reviewFile`. */
+/** Options configuring how claims and citations are escalated for full verification in `reviewFile`. */
 export interface ReviewEscalateOption {
   verdicts?: VerificationVerdict[];
   confidence?: ConfidenceBand[];
@@ -2835,19 +2835,19 @@ export interface ReviewFileOptions extends RequestOptions {
   filename?: string;
   /** Output language of claims and rewrites (ISO 639-1, or `"auto"`). */
   language?: string;
-  /** Escalation rules controlling quick-check and deep-check limits. */
+  /** Escalation rules controlling assessment and verification limits. */
   escalate?: ReviewEscalateOption;
-  /** Quick-check labels that get a deep check. */
+  /** Assessment labels that escalate to full verification. */
   verdicts?: VerificationVerdict[];
-  /** Quick-check confidence bands that get a deep check. */
+  /** Assessment confidence bands that escalate to full verification. */
   confidence?: ConfidenceBand[];
   /** How many of the document's statements to fact-check (0-100, default 30). */
   maxChecks?: number;
   /** Snake_case alias for `maxChecks` (0-100, default 30). */
   max_checks?: number;
-  /** How many of the document's claims get a quick verdict (0-100, default 30). */
+  /** How many of the document's claims get an initial assessment (0-100, default 30). */
   maxAssessments?: number;
-  /** The deep-check cap (0-20). */
+  /** The full-verification cap (0-20). */
   maxVerifications?: number;
   /** @deprecated No-op retained for 4.x compatibility; ignored when sending requests. */
   depth?: "standard" | "low";
@@ -2865,7 +2865,7 @@ export interface ReviewFileOptions extends RequestOptions {
   supplied_sources?: SuppliedSource[];
   /** Webhook URL for `review.completed` / `review.failed` notifications. */
   webhookUrl?: string;
-  /** Applied to every deep check. Default `"private"`. */
+  /** Applied to every escalated verification. Default `"private"`. */
   visibility?: "private" | "unlisted";
   /**
    * Send an `Idempotency-Key` so a retry returns the first review instead
