@@ -28,16 +28,25 @@ async function main(): Promise<void> {
         onUpdate: (r) => console.log(`... ${r.status}: ${r.findings.length} finding(s)`),
       },
     );
-    console.log(`Outcome: ${review.outcome}`); // clean | issues_found | incomplete | unchecked
+    console.log(`Result: ${review.result}`); // clean | needs_review | issues_found | incomplete | unchecked
+    if (review.stats) {
+      const t = review.stats.triage;
+      console.log(
+        `Stats: ${review.stats.completed ?? 0} completed (${t?.fix ?? 0} fix, ${t?.review ?? 0} review, ${review.stats.unchecked} unchecked)`,
+      );
+    }
+    for (const w of review.warnings ?? []) {
+      console.warn(`Warning [${w.code}]: ${w.message}`);
+    }
 
     for (const f of review.findings) {
       if (f.status === "failed") {
         console.log(`  Not checked (${f.verifier}): ${f.statement} (${f.failure?.code})`);
         continue;
       }
-      if (!f.is_issue) continue;
+      if (f.triage !== "fix" && f.triage !== "review") continue;
 
-      console.log(`- [${f.verifier}] ${f.verdict} (${f.confidence}): ${f.statement}`);
+      console.log(`- [${f.verifier}/${f.triage}] ${f.verdict} (${f.confidence}): ${f.statement}`);
       if (f.rationale) console.log(`  Rationale: ${f.rationale}`);
       if (f.suggestion?.rewrite) {
         console.log(`  Suggested rewrite: ${f.suggestion.rewrite}`);

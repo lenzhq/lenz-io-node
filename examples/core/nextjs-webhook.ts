@@ -40,13 +40,19 @@ export async function POST(request: Request): Promise<Response> {
 
   if (isEvent(event, "review.completed")) {
     // Dedupe on eventId: every retry of one delivery carries the same id.
-    const issues = event.review.findings
-      ? event.review.findings.filter((f) => f.is_issue).length
-      : event.review.issues.length;
-    console.log(`Review ${event.reviewId}: ${issues} issue(s) (event ${event.eventId})`);
+    const flagged = (event.review.findings ?? []).filter(
+      (f) => f.triage === "fix" || f.triage === "review",
+    ).length;
+    console.log(
+      `Review ${event.reviewId} (${event.review.result}): ${flagged} flagged finding(s) (event ${event.eventId})`,
+    );
   } else if (isEvent(event, "check.completed")) {
-    const issues = event.check.findings.filter((f) => f.is_issue).length;
-    console.log(`Check ${event.checkId}: ${issues} issue(s) (event ${event.eventId})`);
+    const flagged = event.check.findings.filter(
+      (f) => f.triage === "fix" || f.triage === "review",
+    ).length;
+    console.log(
+      `Check ${event.checkId} (${event.check.result}): ${flagged} flagged finding(s) (event ${event.eventId})`,
+    );
   } else if (isEvent(event, "certificate.timestamped")) {
     console.log(`Certificate timestamped: ${event.coverage.certificate_id}`);
   } else if (isEvent(event, "verification.completed")) {

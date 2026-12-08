@@ -41,13 +41,13 @@ async function main(): Promise<void> {
       ],
     });
 
-    console.log(`Pairs outcome: ${checked.outcome}`); // clean | issues_found | incomplete | unchecked
+    console.log(`Pairs result: ${checked.result}`); // clean | needs_review | issues_found | incomplete | unchecked
     for (const f of checked.findings) {
       const target = f.citation?.cited.url ?? f.citation?.cited.doi ?? f.citation?.cited.reference;
       if (f.status === "failed") {
         console.log(`  Not checked: ${target} (${f.failure?.code})`);
-      } else if (f.is_issue) {
-        console.log(`- ${f.verdict}: ${target} for "${f.statement}"`);
+      } else if (f.triage === "fix" || f.triage === "review") {
+        console.log(`- [${f.triage}] ${f.verdict}: ${target} for "${f.statement}"`);
         if (f.rationale) console.log(`  ${f.rationale}`);
       } else {
         console.log(`  ${f.verdict}: ${target}`);
@@ -57,9 +57,11 @@ async function main(): Promise<void> {
     // 2. Whole draft: `reviewAndWait` reads inline links, DOIs, and reference
     //    lists directly from the text.
     const review = await client.reviewAndWait({ text: draft, maxChecks: 20 });
-    const citationIssues = review.findings.filter((f) => f.verifier === "citation" && f.is_issue);
+    const citationIssues = review.findings.filter(
+      (f) => f.verifier === "citation" && (f.triage === "fix" || f.triage === "review"),
+    );
     console.log(
-      `Draft review outcome: ${review.outcome} (${citationIssues.length} citation issue(s))`,
+      `Draft review result: ${review.result} (${citationIssues.length} flagged citation(s))`,
     );
   } catch (exc) {
     if (exc instanceof CheckTimeoutError) {
