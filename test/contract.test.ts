@@ -901,6 +901,17 @@ describe("contract", () => {
     };
     expect(walk(checkCovered, "CheckResult", "")).toEqual([]);
 
+    const withNullSourcesResearched = structuredClone(checkCovered);
+    (withNullSourcesResearched.findings[0]!.fact as Record<string, unknown>)["sources_researched"] =
+      null;
+    expect(walk(withNullSourcesResearched, "CheckResult", "")).toEqual([]);
+
+    const withoutSourcesResearched = structuredClone(checkCovered);
+    delete (withoutSourcesResearched.findings[0]!.fact as Record<string, unknown>)[
+      "sources_researched"
+    ];
+    expect(walk(withoutSourcesResearched, "CheckResult", "")).toEqual([]);
+
     const withRogueCoverageKey = structuredClone(checkCovered);
     (withRogueCoverageKey.findings[0]!.fact.coverage as Record<string, unknown>)["rogue_key"] = 1;
     expect(walk(withRogueCoverageKey, "CheckResult", "")[0]).toContain("rogue_key");

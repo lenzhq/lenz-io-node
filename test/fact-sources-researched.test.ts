@@ -91,6 +91,14 @@ describe("Finding.fact.sources_researched", () => {
     expect(withCount.sources_researched).toBe(24);
     expect(withNull.sources_researched).toBeNull();
     expect(omitted.sources_researched).toBeUndefined();
+
+    const invalidType: FactFindingDetail = {
+      sources: [],
+      // @ts-expect-error sources_researched must be number | null | undefined, not string
+      sources_researched: "24",
+      url: null,
+    };
+    expect(invalidType.sources_researched).toBe("24");
   });
 
   it("passes a numeric count (including 0) through on getCheck", async () => {
@@ -159,6 +167,29 @@ describe("Finding.fact.sources_researched", () => {
       ).getReview("rev_src");
       expect(revOmitted.findings[0]?.fact?.sources_researched).toBeUndefined();
       expect("sources_researched" in (revOmitted.findings[0]?.fact ?? {})).toBe(false);
+
+      const revIssues = await clientReturning(
+        {
+          ...reviewBody(factFinding({ sources: [], sources_researched: 24, url: null })),
+          view: "issues",
+        },
+        legacyAliases,
+      ).getReview("rev_src", { view: "issues" });
+      expect(revIssues.findings[0]?.fact?.sources_researched).toBe(24);
+
+      const revFailed = await clientReturning(
+        reviewBody({
+          ...factFinding({}),
+          status: "failed",
+          verdict: null,
+          confidence: null,
+          rationale: null,
+          fact: null,
+          failure: { code: "timeout", message: "Timed out", retryable: true },
+        }),
+        legacyAliases,
+      ).getReview("rev_src");
+      expect(revFailed.findings[0]?.fact).toBeNull();
     }
   });
 });
