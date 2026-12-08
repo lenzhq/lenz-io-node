@@ -3,15 +3,16 @@
  *
  * Your pipeline extracts atomic statements from the model output (`extract`)
  * and checks them with `checkAndWait` (up to 20 items per call), branching on
- * `finding.is_issue` to block, rewrite, or route flagged answers to your
- * reviewers. When you also want citations, math, and internal logic checked on
- * the whole answer in one call, pass the text straight to `reviewAndWait`.
+ * `finding.triage` (`"fix"` / `"review"`) to block, rewrite, or route flagged
+ * answers to your reviewers. When you also want citations, math, and internal
+ * logic checked on the whole answer in one call, pass the text straight to
+ * `reviewAndWait`.
  *
  *   export LENZ_API_KEY=lenz_...
  *   npx tsx examples/core/verify-llm-output.ts
  */
 
-import { Lenz } from "lenz-io";
+import { Lenz, isFlagged } from "lenz-io";
 import type { Finding } from "lenz-io";
 
 const LLM_OUTPUT = `
@@ -30,7 +31,8 @@ async function main(): Promise<void> {
 
   // Step 2: check statements in batches of up to 20. Every completed finding
   // returns a unified accuracy verdict (`Accurate`, `Mostly accurate`, `Mixed`,
-  // `Mostly inaccurate`, `Inaccurate`, or `No Public Record`) and `is_issue`.
+  // `Mostly inaccurate`, `Inaccurate`, or `No Public Record`) and `triage`
+  // (`"fix" | "review" | "ok" | "not_checked"`).
   const findings: Finding[] = [];
   for (let i = 0; i < statements.length; i += 20) {
     const batch = await client.checkAndWait({
@@ -50,7 +52,7 @@ async function main(): Promise<void> {
     const label = (f.verdict ?? "").padEnd(18);
     console.log(`  ${label}  conf=${(f.confidence ?? "").padEnd(6)}  ${f.statement}`);
 
-    if (f.is_issue) {
+    if (isFlagged(f)) {
       if (f.rationale) console.log(`    Rationale: ${f.rationale}`);
       if (f.suggestion?.rewrite) {
         console.log(`    Suggested rewrite: ${f.suggestion.rewrite}`);

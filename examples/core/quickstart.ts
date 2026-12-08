@@ -20,7 +20,7 @@
  * workflows.
  */
 
-import { Lenz } from "lenz-io";
+import { Lenz, isFlagged } from "lenz-io";
 
 async function main(): Promise<void> {
   const client = new Lenz();
@@ -32,12 +32,22 @@ async function main(): Promise<void> {
     suggestEdits: true,
   });
 
-  console.log(`Review outcome: ${review.outcome}`); // clean | issues_found | incomplete | unchecked
+  console.log(`Review result: ${review.result}`); // clean | needs_review | issues_found | incomplete | unchecked
+  if (review.stats) {
+    const t = review.stats.triage;
+    console.log(
+      `Stats: ${review.stats.completed ?? 0} completed (${t?.fix ?? 0} fix, ${t?.review ?? 0} review, ${review.stats.unchecked} unchecked)`,
+    );
+  }
+  for (const w of review.warnings ?? []) {
+    console.warn(`Warning [${w.code}]: ${w.message}`);
+  }
   for (const f of review.findings) {
     if (f.status === "failed") continue;
-    const tag = f.is_issue ? "ISSUE" : "OK";
+    const flagged = isFlagged(f);
+    const tag = (f.triage ?? (flagged ? "issue" : "ok")).toUpperCase();
     console.log(`  [${tag}] (${f.verifier}) ${f.verdict}: ${f.statement}`);
-    if (f.is_issue && f.suggestion?.rewrite) {
+    if (flagged && f.suggestion?.rewrite) {
       console.log(`    Rewrite: ${f.suggestion.rewrite}`);
     }
   }
@@ -65,7 +75,7 @@ async function main(): Promise<void> {
         console.log(`${f.statement} -> failed (${f.failure?.code})`);
         continue;
       }
-      console.log(`Verdict: ${f.verdict} (confidence: ${f.confidence}, issue: ${f.is_issue})`);
+      console.log(`Verdict: ${f.verdict} (confidence: ${f.confidence}, triage: ${f.triage})`);
       if (f.rationale) console.log(`Rationale: ${f.rationale}`);
       for (const source of (f.fact?.sources ?? []).slice(0, 3)) {
         console.log(`  - ${source.title}: ${source.url}`);

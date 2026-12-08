@@ -17,7 +17,7 @@
 
 import express from "express";
 
-import { LenzWebhooks, LenzWebhookSignatureError, isEvent } from "lenz-io";
+import { LenzWebhooks, LenzWebhookSignatureError, isEvent, isFlagged } from "lenz-io";
 
 const app = express();
 const webhooks = new LenzWebhooks({ secret: process.env["LENZ_WEBHOOK_SECRET"] ?? "" });
@@ -48,20 +48,20 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
     isEvent(event, "review.cancelled")
   ) {
     // Dedupe on eventId: every retry of one delivery carries the same id.
-    const issues = event.review.findings
-      ? event.review.findings.filter((f) => f.is_issue).length
+    const flagged = event.review.findings
+      ? event.review.findings.filter(isFlagged).length
       : event.review.issues.length;
     console.log(
-      `Review ${event.reviewId} ${event.review.status}: ${issues} issue(s) (event ${event.eventId})`,
+      `Review ${event.reviewId} ${event.review.status} (${event.review.result}): ${flagged} flagged finding(s) (event ${event.eventId})`,
     );
   } else if (
     isEvent(event, "check.completed") ||
     isEvent(event, "check.failed") ||
     isEvent(event, "check.cancelled")
   ) {
-    const issues = event.check.findings.filter((f) => f.is_issue).length;
+    const flagged = event.check.findings.filter(isFlagged).length;
     console.log(
-      `Check ${event.checkId} (${event.check.verifier}) ${event.check.status}: ${issues} issue(s) (event ${event.eventId})`,
+      `Check ${event.checkId} (${event.check.verifier}) ${event.check.status} (${event.check.result}): ${flagged} flagged finding(s) (event ${event.eventId})`,
     );
   } else if (isEvent(event, "certificate.timestamped")) {
     // Publish on `certificate.timestamped` when warranty cover is required so

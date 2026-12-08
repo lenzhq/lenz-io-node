@@ -2,7 +2,7 @@
 
 Official Node SDK for the [Lenz Accuracy Verification API](https://lenz.io/developers) — check the facts, figures, and citations in your work so you can sign off or publish with confidence.
 
-- `review` (`reviewFile`) — review a whole document (plain text, public URL, `.docx`, `.pdf`, `.png`, `.jpg`, `.webp`, `.mp3`, `.m4a`, `.wav`, `.ogg`, `.webm`) in one async call across five verifiers (`fact`, `citation`, `math`, `visual`, `logic`), returning unified `findings[]`, `unchecked[]`, and `suggestion` (`rewrite` and `edits`).
+- `review` (`reviewFile`) — review a whole document (plain text, public URL, `.docx`, `.pdf`, `.png`, `.jpg`, `.webp`, `.mp3`, `.m4a`, `.wav`, `.ogg`, `.webm`) in one async call across five verifiers (`fact`, `citation`, `math`, `visual`, `logic`), returning unified `findings[]`, `stats`, `warnings`, `unchecked[]`, and `suggestion` (`rewrite` and `edits`).
 - `extract` (`extractFile`) — pull checkable statements (`statements[].statement`, `statements[].positions`) out of text, a public URL (web page, Google Doc, direct PDF URL, YouTube video, direct image or audio), or an uploaded file, optionally narrowed with `focus`. Costs 1 check per uncached call returning at least one statement (0 checks when nothing is found or served from cache; 1,000 calls/account/day cap).
 - `check` — run a specific verifier (`fact`, `citation`, `math`, or `logic`; `visual` runs on uploaded `.docx`/`.pdf` files inside `reviewFile`) on 1 to 20 statements and get back `findings[]`. Fact checking is adaptive (no `depth` parameter): returns `200` when settled at once, or `202` queued when a fuller four-stage investigation runs at no extra check cost (`checkAndWait` polls to completion).
 
@@ -28,9 +28,9 @@ const review = await client.reviewAndWait({
   maxChecks: 30,
   suggestEdits: true,
 });
-console.log(review.outcome); // clean | issues_found | incomplete | unchecked
+console.log(review.result); // clean | needs_review | issues_found | incomplete | unchecked
 for (const f of review.findings) {
-  console.log(f.verifier, f.verdict, f.confidence, f.statement);
+  console.log(f.verifier, f.triage, f.verdict, f.confidence, f.statement);
   if (f.suggestion?.rewrite) console.log("  Suggested rewrite:", f.suggestion.rewrite);
 }
 
@@ -58,7 +58,7 @@ for (const f of check.findings) {
 Review plain text (up to 150,000 characters), a public URL (web page, Google Doc, direct PDF URL including `arxiv.org/pdf/<id>`, YouTube video, direct image, or direct audio), or upload a file (`.docx`, `.pdf`, `.png`, `.jpg`, `.webp`, `.mp3`, `.m4a`, `.wav`, `.ogg`, `.webm`) via `reviewFile`.
 
 ```ts
-import { Lenz } from "lenz-io";
+import { Lenz, isFlagged } from "lenz-io";
 
 const client = new Lenz({ apiKey: "lenz_..." });
 
@@ -71,10 +71,10 @@ companies had started compliance work by the end of 2024.
 
 // One call: extract statements and citations, run verifiers, and suggest minimal edits
 const review = await client.reviewAndWait({ text: draft, maxChecks: 30, suggestEdits: true });
-console.log(review.outcome); // clean | issues_found | incomplete | unchecked
+console.log(review.result); // clean | needs_review | issues_found | incomplete | unchecked
 for (const f of review.findings) {
-  if (f.is_issue) {
-    console.log(f.verifier, f.verdict, f.confidence, f.statement);
+  if (isFlagged(f)) {
+    console.log(f.verifier, f.triage, f.verdict, f.confidence, f.statement);
     if (f.suggestion?.rewrite) console.log("  Suggested rewrite:", f.suggestion.rewrite);
   }
 }
@@ -91,25 +91,33 @@ await client.review({
 });
 ```
 
-- **`outcome`** is the field to branch on once the review ends: `clean`,
-  `issues_found`, `incomplete` (a check failed) or `unchecked` (the review
-  failed before checking anything). `clean` covers the items the review
-  checked within `maxChecks`.
-- **`findings`** lists every checked finding across all verifiers (`fact`, `citation`, `math`, `visual`, `logic`) in review order (`view: "full"`), or only findings that need attention (`is_issue: true` and failed findings) when polled with `{ view: "issues" }`. Clean internal checks (`math`, `visual`, `logic`) pass silently without emitting a finding. Each `Finding` carries `index`, `verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict` (`Accurate`, `Mostly accurate`, `Mixed`, `Mostly inaccurate`, `Inaccurate`, or `No Public Record` for `fact`/`math`/`visual`/`logic`; `Supported`, `Partly supported`, `Contradicted`, `Unsupported`, or `Not checked` for `citation`), `confidence`, `rationale`, `suggestion` (`{ rewrite, edits }`), `fact` (`FactFindingDetail | null` — `sources`, `url`, and owner-only `coverage`), `citation` (`CitationFindingDetail | null`), and `failure`.
+- **`result`** is the field to branch on once the review ends: `clean`,
+  `needs_review`, `issues_found`, `incomplete` (a check failed), or `unchecked`
+  (the review failed before checking anything). `clean` covers the items the
+  review checked within `maxChecks`.
+- **`findings`** lists every checked finding across all verifiers (`fact`, `citation`, `math`, `visual`, `logic`) in review order, or only specific triage buckets when polled with `{ triage: ["fix", "review"] }`. Clean internal checks (`math`, `visual`, `logic`) pass silently without emitting a finding. Each `Finding` carries `index`, `verifier`, `status`, `triage` (`"fix" | "review" | "ok" | "not_checked"` — branch on `f.triage === "fix" || f.triage === "review"` or `isFlagged(f)`), `statement`, `positions`, `verdict` (`Accurate`, `Mostly accurate`, `Mixed`, `Mostly inaccurate`, `Inaccurate`, or `No Public Record` for `fact`/`math`/`visual`/`logic`; `Supported`, `Partly supported`, `Contradicted`, `Unsupported`, or `Not checked` for `citation`), `confidence`, `rationale`, `suggestion` (`{ rewrite, edits }`), `fact` (`FactFindingDetail | null` — `sources`, `sources_researched`, `url`, and owner-only `coverage`), `citation` (`CitationFindingDetail | null`), and `failure`.
+- **`stats`** (`Stats | null`) reports unified run-level counters across all verifiers: `triage` (`{ fix, review, ok, not_checked }`), `completed`, `failed`, `unchecked`, `sources`, and `domains`.
+- **`warnings`** (`RunWarning[]`) records non-fatal document- or verifier-level warnings (`{ code, verifier, message }`), such as input truncation or skipped verifiers.
 - **`unchecked`** (`UncheckedItem[] | null`) lists statements and citations found in the draft beyond `maxChecks` (`{ verifier, index, statement, citation, positions }`), replacing the deprecated `more_claims`, `more_claim_locations`, and `more_citations` lists. Pass items from `review.unchecked` straight into `client.checkAndWait({ verifier, reviewId: review.review_id, items })` to check additional items against the parent review.
 - **`suggestion.rewrite`** on a finding is a standalone corrected statement supported by the check; it is not verified itself, so review it or run it through `check` before publishing.
 - **`positions`** on each finding or `unchecked` item marks where the draft makes the statement (at most 10 spans). A `Position` is `{ start, end, text }`: `start` / `end` count Unicode code points, so slice with `Array.from(text).slice(start, end).join("")`, and `text` is the passage. For a URL or file upload `start` / `end` are `null` and `text` still carries the passage. `positions` is `null` when the statement could not be located.
-- **Deprecated legacy fields** (`issues`, `failures`, `claims`, `citations`, `citation_issues`, `citation_failures`, `more_claims`, `more_claim_locations`, `more_citations`, and input knobs `maxAssessments`, `maxVerifications`, `maxCitations`, `verdicts`, `confidence`) remain populated and accepted for 2.x/3.x callers; prefer `findings`, `unchecked`, and `maxChecks`.
+- **Deprecated legacy fields** (`outcome`, `summary`, `is_issue`, `issues`, `failures`, `claims`, `citations`, `citation_issues`, `citation_failures`, `more_claims`, `more_claim_locations`, `more_citations`, and input knobs `maxAssessments`, `maxVerifications`, `maxCitations`, `verdicts`, `confidence`) remain populated and accepted for 2.x/3.x callers; prefer `result`, `stats`, `warnings`, `triage`, `findings`, `unchecked`, and `maxChecks`.
 
-**Checking the draft's citations.** Passing `maxChecks` on `/review` checks inline citations (markdown links `[words](https://...)`, bare URLs, DOIs, statutes, and cases) alongside factual statements within the unified `maxChecks` budget. Keep links formatted as markdown links when sending plain text so `/review` can read the target URLs. To check structured statement-source pairs without running other verifiers, call `client.checkAndWait({ verifier: "citation", items })` (or `client.citecheckAndWait({ text: draft })` on a raw draft):
+**Checking the draft's citations.** Passing `maxChecks` on `/review` checks inline citations (markdown links `[words](https://...)`, bare URLs, DOIs, statutes, and cases) alongside factual statements within the unified `maxChecks` budget. Keep links formatted as markdown links when sending plain text so `/review` can read the target URLs. To check structured statement-source pairs without running other verifiers, call `client.checkAndWait({ verifier: "citation", items })`:
 
 ```ts
 const review = await client.reviewAndWait({ text: draft, maxChecks: 30 });
-const s = review.summary;
-console.log(`${s.citations_found} found, ${s.citations_selected} checked`);
+const triage = review.stats?.triage;
+console.log(
+  `${review.stats?.completed ?? 0} checked (${triage?.fix ?? 0} fix, ${triage?.review ?? 0} review, ${review.stats?.unchecked ?? 0} unchecked)`,
+);
+for (const w of review.warnings ?? []) {
+  console.warn(`Warning [${w.code}]: ${w.message}`);
+}
 for (const f of review.findings) {
-  if (f.verifier === "citation" && f.is_issue) {
+  if (f.verifier === "citation" && isFlagged(f)) {
     console.log(
+      f.triage,
       f.verdict,
       f.citation?.reason,
       f.citation?.cited.url ?? f.citation?.cited.doi,
@@ -120,7 +128,7 @@ for (const f of review.findings) {
 }
 ```
 
-Citation findings in `review.findings` carry `verdict` (`Supported`, `Partly supported`, `Contradicted`, `Unsupported`, or `Not checked`) and `citation` (`cited`, `source`, `reason`, `snippet`, `missing_quote`, `registry`, `hint`). When `verdict` is `Unsupported`, `citation.reason` names the specific cause (`doi_not_found`, `page_not_found`, `quote_not_in_source`, `not_in_source`, or `metadata_mismatch`). `Partly supported` (the source backs part of the statement) is reported with its snippet, with `is_issue: false`. Any citation issue sets `outcome` to `issues_found`.
+Citation findings in `review.findings` carry `verdict` (`Supported`, `Partly supported`, `Contradicted`, `Unsupported`, or `Not checked`) and `citation` (`cited`, `source`, `reason`, `snippet`, `missing_quote`, `registry`, `hint`). When `verdict` is `Unsupported`, `citation.reason` names the specific cause (`doi_not_found`, `page_not_found`, `quote_not_in_source`, `not_in_source`, or `metadata_mismatch`). `Partly supported` (the source backs part of the statement) is reported with its snippet (`triage: "review"`). Any finding with `triage: "fix"` sets `result` to `issues_found`; `triage: "review"` with no `"fix"` findings sets `result` to `needs_review`.
 
 **Suggested edits.** `suggestEdits: true` also returns, for each finding with a
 suggested rewrite, the smallest edits to the draft that make it say what
@@ -158,8 +166,8 @@ the review, so you can show the quick verdicts as they land. It throws
 `ReviewTimeoutError` (`reviewId`, `partial`) at the deadline (10 minutes by
 default); the review keeps running, so read it later with
 `client.getReview(reviewId)`. Without waiting: `client.review(...)` returns
-`{ review_id }`, and `client.getReview(reviewId, { view: "issues" })` returns
-the review with only its flagged and failed `findings`.
+`{ review_id }`, and `client.getReview(reviewId, { triage: ["fix", "review"] })` returns
+the review filtered to the requested triage buckets.
 
 **Listing reviews.** List your reviews, newest first, paginated or across all pages:
 
@@ -279,7 +287,9 @@ const citCheck = await client.checkAndWait({
   ],
 });
 for (const f of citCheck.findings) {
-  if (f.is_issue) console.log(f.verdict, f.citation?.reason, f.statement);
+  if (isFlagged(f)) {
+    console.log(f.triage, f.verdict, f.citation?.reason, f.statement);
+  }
 }
 ```
 
@@ -290,7 +300,7 @@ The standalone `citecheck` / `citecheckAndWait` methods (`POST /api/v1/citecheck
 Use `reviewAndWait` when you have a complete draft and want Lenz to extract statements and citations, run all applicable verifiers, and compute inline edit spans in one call. Compose `extract` and `checkAndWait` when your pipeline selects, filters, or batches statements itself:
 
 ```ts
-import { Lenz, type Finding } from "lenz-io";
+import { Lenz, isFlagged, type Finding } from "lenz-io";
 
 const client = new Lenz({ apiKey: "lenz_..." });
 
@@ -311,14 +321,15 @@ for (let i = 0; i < statements.length; i += 20) {
   findings.push(...batch.findings);
 }
 
-// 3. Branch on finding.is_issue: block, apply rewrites, or route to your reviewers
+// 3. Branch on finding.triage ("fix" | "review" | "ok" | "not_checked") via isFlagged():
+//    block, apply rewrites, or route to your reviewers
 for (const f of findings) {
   if (f.status === "failed") {
     console.warn("Check failed:", f.failure?.code, f.failure?.retryable);
     continue;
   }
-  if (f.is_issue) {
-    console.log(f.verdict, f.confidence, f.statement);
+  if (isFlagged(f)) {
+    console.log(f.triage, f.verdict, f.confidence, f.statement);
     console.log("  Rationale:", f.rationale);
     if (f.suggestion?.rewrite) console.log("  Suggested rewrite:", f.suggestion.rewrite);
     if (f.fact?.url) console.log("  Full report:", f.fact.url);
@@ -381,9 +392,9 @@ work and are deprecated. A citation pair's own enumerable keys are read, as
 when it is serialized. Giving both spellings of a field with different values
 throws the local argument error (`LenzValidationError`) naming both before anything is sent.)
 
-- **`client.review({ text, maxChecks, suggestEdits, ... })`** / **`client.reviewAndWait(...)`** → `ReviewStarted` / `ReviewFull`. Review plain text (up to 150,000 chars) or a public `http(s)` URL across `fact`, `citation`, `math`, and `logic` verifiers; returns `findings[]`, `unchecked[]`, and `suggestion` (`rewrite` and `edits`).
+- **`client.review({ text, maxChecks, suggestEdits, ... })`** / **`client.reviewAndWait(...)`** → `ReviewStarted` / `ReviewFull`. Review plain text (up to 150,000 chars) or a public `http(s)` URL across `fact`, `citation`, `math`, and `logic` verifiers; returns `result`, `findings[]`, `stats`, `warnings[]`, `unchecked[]`, and `suggestion` (`rewrite` and `edits`).
 - **`client.reviewFile(file, options)`** / **`client.reviewFileAndWait(file, options)`** → `ReviewStarted` / `ReviewFull`. Upload a `.docx`, `.pdf` (optional 1-indexed `startPage` / `endPage`), image (`.png`, `.jpg`, `.webp`), or audio recording (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.webm`) up to 10 MB, including `visual` checks on `.docx` / `.pdf` figures and tables.
-- **`client.getReview(reviewId, { view })`**, **`client.waitForReview(reviewId)`**, **`client.listReviews({ page, pageSize })`** / **`client.listAllReviews({ pageSize })`**, **`client.exportReview(reviewId, { format })`**, **`client.cancelReview(reviewId)`**, **`client.deleteReview(reviewId)`** → retrieve, paginate, export (`.docx` or `.pdf`), stop, or delete reviews.
+- **`client.getReview(reviewId, { triage })`**, **`client.waitForReview(reviewId)`**, **`client.listReviews({ page, pageSize })`** / **`client.listAllReviews({ pageSize })`**, **`client.exportReview(reviewId, { format })`**, **`client.cancelReview(reviewId)`**, **`client.deleteReview(reviewId)`** → retrieve, paginate, export (`.docx` or `.pdf`), stop, or delete reviews.
 - **`client.extract({ text, focus, locate, language })`** → `ExtractedClaims` (`statements[]`). Costs 1 check per uncached call returning ≥1 statement (0 checks when empty or cached), capped at 1,000 calls/account/day. `text` can be prose or a single public `http(s)` URL (web page, Google Doc, direct PDF URL, YouTube video, direct image, or direct audio). Waits up to 150s per attempt by default — see [Steering extract](#steering-extract).
 - **`client.extractFile(file, options)`** → `ExtractedClaims` (`statements[]`). Same check pricing and 1,000/day cap (20 uploads/hour). Upload `.docx`, `.pdf` (optional `startPage` / `endPage`), `.png`, `.jpg`, `.webp`, `.mp3`, `.m4a`, `.wav`, `.ogg`, or `.webm` up to 10 MB.
 - **`client.check({ verifier, items, context, excludeSources, reviewId, ... })`** / **`client.checkAndWait(...)`** → `CheckResult` (`findings[]`). Run `fact`, `citation`, `math`, or `logic` on 1 to 20 items (`200` when synchronous, `202` queued when async). Read or stop async checks with **`client.getCheck(checkId)`** and **`client.cancelCheck(checkId)`**.
@@ -591,7 +602,7 @@ export async function POST(request: Request): Promise<Response> {
 | `index`      | `number`                              | 0-based index of the item in the review or check.                                                                                                                                                                                                                                                             |
 | `verifier`   | `VerifierKind`                        | `"fact"` \| `"citation"` \| `"math"` \| `"visual"` \| `"logic"`.                                                                                                                                                                                                                                              |
 | `status`     | `FindingStatus`                       | `"completed"` \| `"failed"`.                                                                                                                                                                                                                                                                                  |
-| `is_issue`   | `boolean`                             | `true` when the finding requires attention before sign-off or publication.                                                                                                                                                                                                                                    |
+| `triage`     | `FindingTriage \| null \| undefined`  | Server-classified action bucket: `"fix"` \| `"review"` \| `"ok"` \| `"not_checked"` (replaces deprecated `is_issue`; use `isFlagged(f)` to honor `triage` while falling back to `is_issue` on older payloads).                                                                                                |
 | `statement`  | `string \| null`                      | Statement text evaluated by the verifier.                                                                                                                                                                                                                                                                     |
 | `positions`  | `Position[] \| null`                  | Code-point spans `{ start, end, text }` in the draft.                                                                                                                                                                                                                                                         |
 | `verdict`    | `FindingVerdict \| null`              | Accuracy verifiers (`fact`, `math`, `visual`, `logic`): `"Accurate"` \| `"Mostly accurate"` \| `"Mixed"` \| `"Mostly inaccurate"` \| `"Inaccurate"` \| `"No Public Record"`. Citation verifier (`citation`): `"Supported"` \| `"Partly supported"` \| `"Contradicted"` \| `"Unsupported"` \| `"Not checked"`. |
@@ -637,22 +648,26 @@ if (isNoPublicRecord(v)) {
 }
 ```
 
-In `/review` and `/check`, `"No Public Record"` marks `is_issue: true` (so a gate on `outcome === "clean"` never silently passes an unconfirmed factual assertion). A check whose reviewers did not reach an answer due to provider exhaustion is a failed finding (`status: "failed"`, `failure.code: "upstream_unavailable"`, `retryable: true`, 0 checks charged), never `"No Public Record"`.
+In `/review` and `/check`, `"No Public Record"` is triaged as `triage: "review"` (so a gate on `result === "clean"` never silently passes an unconfirmed factual assertion). A check whose reviewers did not reach an answer due to provider exhaustion is a failed finding (`status: "failed"`, `failure.code: "upstream_unavailable"`, `retryable: true`, 0 checks charged), never `"No Public Record"`.
 
 ### Newer field names
 
 Since 3.0 the SDK asks for API version `2026-10-11` (`X-Lenz-API-Version`) and reads that canonical shape (webhooks of both shapes are still parsed). Responses carry the newer fields alongside deprecated compat fields so existing callers keep compiling:
 
-| Read this                                                          | Instead of (deprecated)                                          |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `review` / `check` → `findings` (`Finding[]`)                      | `issues`, `claims`, `citations`, `citation_issues`               |
-| `review` → `unchecked` (`UncheckedItem[]`)                         | `more_claims`, `more_claim_locations`, `more_citations`          |
-| `review` input `maxChecks` (`0..100`, default `30`)                | `escalate`, `maxAssessments`, `maxVerifications`, `maxCitations` |
-| `extract` → `statements` (`[{ statement, positions }]`)            | `claims`, `claim`, `identified_claims`, `locations`              |
-| `finding.status` / `assess` row `status` (`completed` \| `failed`) | `verdict === "Error"`                                            |
-| `failure` (`code`, `detail`, `hint`, ...)                          | `error`, `error_code`, `failure_reason`, row `hint`              |
-| `completed_at` on a verification                                   | `modified_at` (set only on a later calendar day)                 |
-| `claim_limit_exceeded`, `citation_limit_exceeded`                  | `claim_limit_reached`, `citation_limit_reached`                  |
+| Read this                                                                                                        | Instead of (deprecated)                                          |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `review` / `check` → `result` (`clean` \| `needs_review` \| `issues_found` \| `incomplete` \| `unchecked`)       | `outcome`                                                        |
+| `finding.triage` (`fix` \| `review` \| `ok` \| `not_checked`) or `isFlagged(finding)`                            | `finding.is_issue`                                               |
+| `review` / `check` → `stats` (`triage`, `completed`, `failed`, `unchecked`, `sources`, `domains`) and `warnings` | `summary`, `stats.checked`, `stats.issues`                       |
+| `getReview(id, { triage: ["fix", "review"] })` (add `"not_checked"` to include failed findings)                  | `getReview(id, { view: "issues" })`                              |
+| `review` / `check` → `findings` (`Finding[]`)                                                                    | `issues`, `claims`, `citations`, `citation_issues`               |
+| `review` → `unchecked` (`UncheckedItem[]`)                                                                       | `more_claims`, `more_claim_locations`, `more_citations`          |
+| `review` input `maxChecks` (`0..100`, default `30`)                                                              | `escalate`, `maxAssessments`, `maxVerifications`, `maxCitations` |
+| `extract` → `statements` (`[{ statement, positions }]`)                                                          | `claims`, `claim`, `identified_claims`, `locations`              |
+| `finding.status` / `assess` row `status` (`completed` \| `failed`)                                               | `verdict === "Error"`                                            |
+| `failure` (`code`, `detail`, `hint`, ...)                                                                        | `error`, `error_code`, `failure_reason`, row `hint`              |
+| `completed_at` on a verification                                                                                 | `modified_at` (set only on a later calendar day)                 |
+| `claim_limit_exceeded`, `citation_limit_exceeded`                                                                | `claim_limit_reached`, `citation_limit_reached`                  |
 
 A failure's `code` says `no_checkable_claim` where the 2.x fields say `not_a_claim` (`verify`, `extract`) or `no_claim` (`assess`, `review`). `extract`'s `status` keeps reading `not_a_claim` under `legacyAliases: true` (`no_checkable_claim` with `legacyAliases: false`).
 
@@ -719,7 +734,7 @@ signature covers the exact bytes sent, and a body can be read once.
 Handling the event, here on Node with Express:
 
 ```ts
-import { LenzWebhooks, isEvent } from "lenz-io";
+import { LenzWebhooks, isEvent, isFlagged } from "lenz-io";
 
 const webhooks = new LenzWebhooks({ secret: "whsec_..." });
 
@@ -733,13 +748,17 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
     // Guard `findings ?? []` in case an older pre-findings delivery arrives.
     if (!alreadyHandled(event.eventId)) {
       for (const f of event.review.findings ?? []) {
-        if (f.is_issue) flagIssue(f.statement, f.verdict, f.suggestion?.rewrite ?? null);
+        if (isFlagged(f)) {
+          flagIssue(f.statement, f.verdict, f.suggestion?.rewrite ?? null);
+        }
       }
     }
   } else if (isEvent(event, "check.completed")) {
     if (!alreadyHandled(event.eventId)) {
       for (const f of event.check.findings) {
-        if (f.is_issue) flagIssue(f.statement, f.verdict, f.suggestion?.rewrite ?? null);
+        if (isFlagged(f)) {
+          flagIssue(f.statement, f.verdict, f.suggestion?.rewrite ?? null);
+        }
       }
     }
   } else if (isEvent(event, "check.failed")) {
@@ -798,14 +817,14 @@ for checking LLM output in batches.
 
 Every Lenz plan draws from a single check balance (**1 action = 1 check**). Note that JSON wire fields (`credits.charged`, `usage.credits`, `usage.costs`, `err.creditBalance`) retain the `credits` key names for backward compatibility:
 
-| Action / Verifier                                                                     | Checks                                                                                                                                                                                                     |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fact` (`check` / `checkAndWait`, `review` fact statements, legacy `verify`/`assess`) | **1 check** per statement, whether or not an issue is found (full four-stage escalations inside `review` and `check` cost **0 extra checks**; failed rows cost **0 checks**)                               |
-| `citation` (`check` / `checkAndWait`, `review` citations, legacy `citecheck`)         | **1 check** per checked citation, whether or not an issue is found (unreadable/unchecked sources, cached judgments and failed rows cost **0 checks**)                                                      |
-| `math`, `logic` (standalone `check` / `checkAndWait`)                                 | **1 check** per item, whether or not an issue is found (failed rows cost **0 checks**)                                                                                                                     |
-| `math`, `visual`, `logic` (inside `review` / `reviewFile`)                            | **0 checks** when clean (pass silently, no finding emitted); **1 check** per surfaced issue (`is_issue: true`). `visual` runs on figures in uploaded `.docx` / `.pdf` files; standalone `check` rejects it |
-| `extract` / `extractFile` (standalone)                                                | **1 check** per uncached call returning ≥1 statement (**0 checks** when 0 statements are found or cached; bounded by 1,000 calls/account/day; extraction inside `review` has no separate extraction fee)   |
-| Per-account cache hit (`24h` default, `1h` time-sensitive)                            | **0 checks** (except when minting a new warranty certificate on an eligible business plan)                                                                                                                 |
+| Action / Verifier                                                                     | Checks                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fact` (`check` / `checkAndWait`, `review` fact statements, legacy `verify`/`assess`) | **1 check** per statement, whether or not an issue is found (full four-stage escalations inside `review` and `check` cost **0 extra checks**; failed rows cost **0 checks**)                                            |
+| `citation` (`check` / `checkAndWait`, `review` citations, legacy `citecheck`)         | **1 check** per checked citation, whether or not an issue is found (unreadable/unchecked sources, cached judgments and failed rows cost **0 checks**)                                                                   |
+| `math`, `logic` (standalone `check` / `checkAndWait`)                                 | **1 check** per item, whether or not an issue is found (failed rows cost **0 checks**)                                                                                                                                  |
+| `math`, `visual`, `logic` (inside `review` / `reviewFile`)                            | **0 checks** when clean (pass silently, no finding emitted); **1 check** per surfaced issue (`triage: "fix"` or `"review"`). `visual` runs on figures in uploaded `.docx` / `.pdf` files; standalone `check` rejects it |
+| `extract` / `extractFile` (standalone)                                                | **1 check** per uncached call returning ≥1 statement (**0 checks** when 0 statements are found or cached; bounded by 1,000 calls/account/day; extraction inside `review` has no separate extraction fee)                |
+| Per-account cache hit (`24h` default, `1h` time-sensitive)                            | **0 checks** (except when minting a new warranty certificate on an eligible business plan)                                                                                                                              |
 
 ```ts
 const u = await client.usage();
@@ -1445,12 +1464,12 @@ Environment variables:
 Every method takes request options for one call: in its options argument
 (`verify(input, options)`, `getStatus(taskId, options)`, `usage(options)`, …),
 or merged into the options object it already takes (the waits' options,
-`getReview`'s `{ view }`, `verifications.list`'s `{ page, pageSize }`):
+`getReview`'s `{ triage }`, `verifications.list`'s `{ page, pageSize }`):
 
 ```ts
 await client.assess({ claim }, { timeoutMs: 120_000, maxRetries: 0 });
 await client.verify({ claim }, { signal, headers: { "X-Trace-Id": traceId } });
-await client.getReview(reviewId, { view: "issues", signal });
+await client.getReview(reviewId, { triage: ["fix", "review"], signal });
 ```
 
 | Option       | What it does                                                                                                                                       |
