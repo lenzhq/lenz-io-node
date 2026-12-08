@@ -40,12 +40,18 @@ const DEPRECATED_ENDPOINTS = new Set<string>([
   "cancelCitecheck",
 ]);
 
+const DEPRECATED_NAMESPACES = new Set<string>(["verifications"]);
+
 const DEPRECATED_PROPERTIES = new Set<string>([
   "outcome",
   "is_issue",
   "summary",
   "maxCitations",
+  "maxAssessments",
+  "maxVerifications",
+  "escalate",
   "more_claims",
+  "more_claim_locations",
   "more_citations",
 ]);
 
@@ -109,7 +115,8 @@ function findDeprecatedUsages(sourceText: string, fileName: string): string[] {
         methodName = expr.name.text;
       } else if (
         ts.isElementAccessExpression(expr) &&
-        ts.isStringLiteral(expr.argumentExpression)
+        (ts.isStringLiteral(expr.argumentExpression) ||
+          ts.isNoSubstitutionTemplateLiteral(expr.argumentExpression))
       ) {
         methodName = expr.argumentExpression.text;
       }
@@ -118,13 +125,18 @@ function findDeprecatedUsages(sourceText: string, fileName: string): string[] {
       }
     }
 
+    if (ts.isPropertyAccessExpression(node) && DEPRECATED_NAMESPACES.has(node.name.text)) {
+      report(node.name, `accesses deprecated endpoint namespace ".${node.name.text}"`);
+    }
+
     if (ts.isPropertyAccessExpression(node) && DEPRECATED_PROPERTIES.has(node.name.text)) {
       report(node.name, `accesses deprecated property ".${node.name.text}"`);
     }
 
     if (
       ts.isElementAccessExpression(node) &&
-      ts.isStringLiteral(node.argumentExpression) &&
+      (ts.isStringLiteral(node.argumentExpression) ||
+        ts.isNoSubstitutionTemplateLiteral(node.argumentExpression)) &&
       DEPRECATED_PROPERTIES.has(node.argumentExpression.text)
     ) {
       report(
@@ -257,7 +269,13 @@ describe("canonical examples deprecation ratchet", () => {
   it("canonical README.md code blocks use zero deprecated endpoints or properties", () => {
     const readme = readFileSync(README_PATH, "utf-8");
     const blocks = extractCanonicalReadmeTsBlocks(readme);
-    expect(blocks.length).toBeGreaterThan(0);
+    const matchedSections = new Set(blocks.map((b) => b.section));
+    for (const section of CANONICAL_README_SECTIONS) {
+      expect(
+        matchedSections.has(section),
+        `canonical README section missing ts block: ${section}`,
+      ).toBe(true);
+    }
 
     const violations = blocks.flatMap((block, idx) =>
       findDeprecatedUsages(block.code, `README.md[${block.section}#${idx + 1}]`),

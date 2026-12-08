@@ -14,7 +14,7 @@
  * checks.
  */
 
-import { CheckFailedError, CheckTimeoutError, Lenz } from "lenz-io";
+import { CheckFailedError, CheckTimeoutError, Lenz, isFlagged } from "lenz-io";
 
 const draft = `
 Water boils at 100 degrees Celsius at sea level
@@ -46,8 +46,8 @@ async function main(): Promise<void> {
       const target = f.citation?.cited.url ?? f.citation?.cited.doi ?? f.citation?.cited.reference;
       if (f.status === "failed") {
         console.log(`  Not checked: ${target} (${f.failure?.code})`);
-      } else if (f.triage === "fix" || f.triage === "review") {
-        console.log(`- [${f.triage}] ${f.verdict}: ${target} for "${f.statement}"`);
+      } else if (isFlagged(f)) {
+        console.log(`- [${f.triage ?? "issue"}] ${f.verdict}: ${target} for "${f.statement}"`);
         if (f.rationale) console.log(`  ${f.rationale}`);
       } else {
         console.log(`  ${f.verdict}: ${target}`);
@@ -57,9 +57,7 @@ async function main(): Promise<void> {
     // 2. Whole draft: `reviewAndWait` reads inline links, DOIs, and reference
     //    lists directly from the text.
     const review = await client.reviewAndWait({ text: draft, maxChecks: 20 });
-    const citationIssues = review.findings.filter(
-      (f) => f.verifier === "citation" && (f.triage === "fix" || f.triage === "review"),
-    );
+    const citationIssues = review.findings.filter((f) => f.verifier === "citation" && isFlagged(f));
     console.log(
       `Draft review result: ${review.result} (${citationIssues.length} flagged citation(s))`,
     );

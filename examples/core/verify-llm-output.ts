@@ -12,7 +12,7 @@
  *   npx tsx examples/core/verify-llm-output.ts
  */
 
-import { Lenz } from "lenz-io";
+import { Lenz, isFlagged } from "lenz-io";
 import type { Finding } from "lenz-io";
 
 const LLM_OUTPUT = `
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     const label = (f.verdict ?? "").padEnd(18);
     console.log(`  ${label}  conf=${(f.confidence ?? "").padEnd(6)}  ${f.statement}`);
 
-    if (f.triage === "fix" || f.triage === "review") {
+    if (isFlagged(f)) {
       if (f.rationale) console.log(`    Rationale: ${f.rationale}`);
       if (f.suggestion?.rewrite) {
         console.log(`    Suggested rewrite: ${f.suggestion.rewrite}`);

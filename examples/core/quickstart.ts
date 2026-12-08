@@ -20,7 +20,7 @@
  * workflows.
  */
 
-import { Lenz } from "lenz-io";
+import { Lenz, isFlagged } from "lenz-io";
 
 async function main(): Promise<void> {
   const client = new Lenz();
@@ -44,8 +44,8 @@ async function main(): Promise<void> {
   }
   for (const f of review.findings) {
     if (f.status === "failed") continue;
-    const flagged = f.triage === "fix" || f.triage === "review";
-    const tag = (f.triage ?? "ok").toUpperCase();
+    const flagged = isFlagged(f);
+    const tag = (f.triage ?? (flagged ? "issue" : "ok")).toUpperCase();
     console.log(`  [${tag}] (${f.verifier}) ${f.verdict}: ${f.statement}`);
     if (flagged && f.suggestion?.rewrite) {
       console.log(`    Rewrite: ${f.suggestion.rewrite}`);

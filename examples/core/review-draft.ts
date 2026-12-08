@@ -11,7 +11,7 @@
  * when an issue is surfaced. `review.credits.charged` reports checks spent.
  */
 
-import { Lenz, ReviewFailedError, ReviewTimeoutError } from "lenz-io";
+import { Lenz, ReviewFailedError, ReviewTimeoutError, isFlagged } from "lenz-io";
 
 const draft = `
 The EU AI Act entered into force on 1 August 2024, and its obligations for
@@ -44,9 +44,11 @@ async function main(): Promise<void> {
         console.log(`  Not checked (${f.verifier}): ${f.statement} (${f.failure?.code})`);
         continue;
       }
-      if (f.triage !== "fix" && f.triage !== "review") continue;
+      if (!isFlagged(f)) continue;
 
-      console.log(`- [${f.verifier}/${f.triage}] ${f.verdict} (${f.confidence}): ${f.statement}`);
+      console.log(
+        `- [${f.verifier}/${f.triage ?? "issue"}] ${f.verdict} (${f.confidence}): ${f.statement}`,
+      );
       if (f.rationale) console.log(`  Rationale: ${f.rationale}`);
       if (f.suggestion?.rewrite) {
         console.log(`  Suggested rewrite: ${f.suggestion.rewrite}`);

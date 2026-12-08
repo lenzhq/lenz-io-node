@@ -58,7 +58,7 @@ for (const f of check.findings) {
 Review plain text (up to 150,000 characters), a public URL (web page, Google Doc, direct PDF URL including `arxiv.org/pdf/<id>`, YouTube video, direct image, or direct audio), or upload a file (`.docx`, `.pdf`, `.png`, `.jpg`, `.webp`, `.mp3`, `.m4a`, `.wav`, `.ogg`, `.webm`) via `reviewFile`.
 
 ```ts
-import { Lenz } from "lenz-io";
+import { Lenz, isFlagged } from "lenz-io";
 
 const client = new Lenz({ apiKey: "lenz_..." });
 
@@ -73,7 +73,7 @@ companies had started compliance work by the end of 2024.
 const review = await client.reviewAndWait({ text: draft, maxChecks: 30, suggestEdits: true });
 console.log(review.result); // clean | needs_review | issues_found | incomplete | unchecked
 for (const f of review.findings) {
-  if (f.triage === "fix" || f.triage === "review") {
+  if (isFlagged(f)) {
     console.log(f.verifier, f.triage, f.verdict, f.confidence, f.statement);
     if (f.suggestion?.rewrite) console.log("  Suggested rewrite:", f.suggestion.rewrite);
   }
@@ -103,7 +103,7 @@ await client.review({
 - **`positions`** on each finding or `unchecked` item marks where the draft makes the statement (at most 10 spans). A `Position` is `{ start, end, text }`: `start` / `end` count Unicode code points, so slice with `Array.from(text).slice(start, end).join("")`, and `text` is the passage. For a URL or file upload `start` / `end` are `null` and `text` still carries the passage. `positions` is `null` when the statement could not be located.
 - **Deprecated legacy fields** (`outcome`, `summary`, `is_issue`, `issues`, `failures`, `claims`, `citations`, `citation_issues`, `citation_failures`, `more_claims`, `more_claim_locations`, `more_citations`, and input knobs `maxAssessments`, `maxVerifications`, `maxCitations`, `verdicts`, `confidence`) remain populated and accepted for 2.x/3.x callers; prefer `result`, `stats`, `warnings`, `triage`, `findings`, `unchecked`, and `maxChecks`.
 
-**Checking the draft's citations.** Passing `maxChecks` on `/review` checks inline citations (markdown links `[words](https://...)`, bare URLs, DOIs, statutes, and cases) alongside factual statements within the unified `maxChecks` budget. Keep links formatted as markdown links when sending plain text so `/review` can read the target URLs. To check structured statement-source pairs without running other verifiers, call `client.checkAndWait({ verifier: "citation", items })` (or `client.citecheckAndWait({ text: draft })` on a raw draft):
+**Checking the draft's citations.** Passing `maxChecks` on `/review` checks inline citations (markdown links `[words](https://...)`, bare URLs, DOIs, statutes, and cases) alongside factual statements within the unified `maxChecks` budget. Keep links formatted as markdown links when sending plain text so `/review` can read the target URLs. To check structured statement-source pairs without running other verifiers, call `client.checkAndWait({ verifier: "citation", items })`:
 
 ```ts
 const review = await client.reviewAndWait({ text: draft, maxChecks: 30 });
@@ -115,7 +115,7 @@ for (const w of review.warnings ?? []) {
   console.warn(`Warning [${w.code}]: ${w.message}`);
 }
 for (const f of review.findings) {
-  if (f.verifier === "citation" && (f.triage === "fix" || f.triage === "review")) {
+  if (f.verifier === "citation" && isFlagged(f)) {
     console.log(
       f.triage,
       f.verdict,
@@ -287,7 +287,7 @@ const citCheck = await client.checkAndWait({
   ],
 });
 for (const f of citCheck.findings) {
-  if (f.triage === "fix" || f.triage === "review") {
+  if (isFlagged(f)) {
     console.log(f.triage, f.verdict, f.citation?.reason, f.statement);
   }
 }
@@ -300,7 +300,7 @@ The standalone `citecheck` / `citecheckAndWait` methods (`POST /api/v1/citecheck
 Use `reviewAndWait` when you have a complete draft and want Lenz to extract statements and citations, run all applicable verifiers, and compute inline edit spans in one call. Compose `extract` and `checkAndWait` when your pipeline selects, filters, or batches statements itself:
 
 ```ts
-import { Lenz, type Finding } from "lenz-io";
+import { Lenz, isFlagged, type Finding } from "lenz-io";
 
 const client = new Lenz({ apiKey: "lenz_..." });
 
@@ -321,14 +321,14 @@ for (let i = 0; i < statements.length; i += 20) {
   findings.push(...batch.findings);
 }
 
-// 3. Branch on finding.triage ("fix" | "review" | "ok" | "not_checked"):
+// 3. Branch on finding.triage ("fix" | "review" | "ok" | "not_checked") via isFlagged():
 //    block, apply rewrites, or route to your reviewers
 for (const f of findings) {
   if (f.status === "failed") {
     console.warn("Check failed:", f.failure?.code, f.failure?.retryable);
     continue;
   }
-  if (f.triage === "fix" || f.triage === "review") {
+  if (isFlagged(f)) {
     console.log(f.triage, f.verdict, f.confidence, f.statement);
     console.log("  Rationale:", f.rationale);
     if (f.suggestion?.rewrite) console.log("  Suggested rewrite:", f.suggestion.rewrite);
@@ -602,7 +602,7 @@ export async function POST(request: Request): Promise<Response> {
 | `index`      | `number`                              | 0-based index of the item in the review or check.                                                                                                                                                                                                                                                             |
 | `verifier`   | `VerifierKind`                        | `"fact"` \| `"citation"` \| `"math"` \| `"visual"` \| `"logic"`.                                                                                                                                                                                                                                              |
 | `status`     | `FindingStatus`                       | `"completed"` \| `"failed"`.                                                                                                                                                                                                                                                                                  |
-| `triage`     | `FindingTriage \| null`               | Server-classified action bucket: `"fix"` \| `"review"` \| `"ok"` \| `"not_checked"` (replaces deprecated `is_issue`; use `f.triage === "fix" \|\| f.triage === "review"` or `isFlagged(f)`).                                                                                                                  |
+| `triage`     | `FindingTriage \| null \| undefined`  | Server-classified action bucket: `"fix"` \| `"review"` \| `"ok"` \| `"not_checked"` (replaces deprecated `is_issue`; use `isFlagged(f)` to honor `triage` while falling back to `is_issue` on older payloads).                                                                                                |
 | `statement`  | `string \| null`                      | Statement text evaluated by the verifier.                                                                                                                                                                                                                                                                     |
 | `positions`  | `Position[] \| null`                  | Code-point spans `{ start, end, text }` in the draft.                                                                                                                                                                                                                                                         |
 | `verdict`    | `FindingVerdict \| null`              | Accuracy verifiers (`fact`, `math`, `visual`, `logic`): `"Accurate"` \| `"Mostly accurate"` \| `"Mixed"` \| `"Mostly inaccurate"` \| `"Inaccurate"` \| `"No Public Record"`. Citation verifier (`citation`): `"Supported"` \| `"Partly supported"` \| `"Contradicted"` \| `"Unsupported"` \| `"Not checked"`. |
@@ -659,7 +659,7 @@ Since 3.0 the SDK asks for API version `2026-10-11` (`X-Lenz-API-Version`) and r
 | `review` / `check` → `result` (`clean` \| `needs_review` \| `issues_found` \| `incomplete` \| `unchecked`)       | `outcome`                                                        |
 | `finding.triage` (`fix` \| `review` \| `ok` \| `not_checked`) or `isFlagged(finding)`                            | `finding.is_issue`                                               |
 | `review` / `check` → `stats` (`triage`, `completed`, `failed`, `unchecked`, `sources`, `domains`) and `warnings` | `summary`, `stats.checked`, `stats.issues`                       |
-| `getReview(id, { triage: ["fix", "review"] })`                                                                   | `getReview(id, { view: "issues" })`                              |
+| `getReview(id, { triage: ["fix", "review"] })` (add `"not_checked"` to include failed findings)                  | `getReview(id, { view: "issues" })`                              |
 | `review` / `check` → `findings` (`Finding[]`)                                                                    | `issues`, `claims`, `citations`, `citation_issues`               |
 | `review` → `unchecked` (`UncheckedItem[]`)                                                                       | `more_claims`, `more_claim_locations`, `more_citations`          |
 | `review` input `maxChecks` (`0..100`, default `30`)                                                              | `escalate`, `maxAssessments`, `maxVerifications`, `maxCitations` |
@@ -734,7 +734,7 @@ signature covers the exact bytes sent, and a body can be read once.
 Handling the event, here on Node with Express:
 
 ```ts
-import { LenzWebhooks, isEvent } from "lenz-io";
+import { LenzWebhooks, isEvent, isFlagged } from "lenz-io";
 
 const webhooks = new LenzWebhooks({ secret: "whsec_..." });
 
@@ -748,7 +748,7 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
     // Guard `findings ?? []` in case an older pre-findings delivery arrives.
     if (!alreadyHandled(event.eventId)) {
       for (const f of event.review.findings ?? []) {
-        if (f.triage === "fix" || f.triage === "review") {
+        if (isFlagged(f)) {
           flagIssue(f.statement, f.verdict, f.suggestion?.rewrite ?? null);
         }
       }
@@ -756,7 +756,7 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
   } else if (isEvent(event, "check.completed")) {
     if (!alreadyHandled(event.eventId)) {
       for (const f of event.check.findings) {
-        if (f.triage === "fix" || f.triage === "review") {
+        if (isFlagged(f)) {
           flagIssue(f.statement, f.verdict, f.suggestion?.rewrite ?? null);
         }
       }
@@ -1464,7 +1464,7 @@ Environment variables:
 Every method takes request options for one call: in its options argument
 (`verify(input, options)`, `getStatus(taskId, options)`, `usage(options)`, …),
 or merged into the options object it already takes (the waits' options,
-`getReview`'s `{ view }`, `verifications.list`'s `{ page, pageSize }`):
+`getReview`'s `{ triage }`, `verifications.list`'s `{ page, pageSize }`):
 
 ```ts
 await client.assess({ claim }, { timeoutMs: 120_000, maxRetries: 0 });

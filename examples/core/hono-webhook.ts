@@ -13,7 +13,7 @@
 
 import { Hono } from "hono";
 
-import { LenzWebhooks, LenzWebhookSignatureError, isEvent } from "lenz-io";
+import { LenzWebhooks, LenzWebhookSignatureError, isEvent, isFlagged } from "lenz-io";
 
 type Bindings = { LENZ_WEBHOOK_SECRET: string };
 
@@ -34,14 +34,12 @@ app.post("/webhook", async (c) => {
   }
 
   if (isEvent(event, "review.completed")) {
-    const flagged = (event.review.findings ?? []).filter(
-      (f) => f.triage === "fix" || f.triage === "review",
-    ).length;
+    const flagged = event.review.findings
+      ? event.review.findings.filter(isFlagged).length
+      : event.review.issues.length;
     console.log(`Review ${event.reviewId} (${event.review.result}): ${flagged} flagged finding(s)`);
   } else if (isEvent(event, "check.completed")) {
-    const flagged = event.check.findings.filter(
-      (f) => f.triage === "fix" || f.triage === "review",
-    ).length;
+    const flagged = event.check.findings.filter(isFlagged).length;
     console.log(`Check ${event.checkId} (${event.check.result}): ${flagged} flagged finding(s)`);
   } else if (isEvent(event, "certificate.timestamped")) {
     console.log(`Certificate timestamped: ${event.coverage.certificate_id}`);

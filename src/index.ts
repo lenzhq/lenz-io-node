@@ -16,13 +16,13 @@
  *   on 1 to 20 statements and get back `findings[]`.
  *
  * ```ts
- * import { Lenz } from 'lenz-io';
+ * import { Lenz, isFlagged } from 'lenz-io';
  * const client = new Lenz(); // reads LENZ_API_KEY
  *
  * // 1. Review a draft end-to-end (/review -> review.findings)
  * const review = await client.reviewAndWait({ text: draft, maxChecks: 30, suggestEdits: true });
  * for (const f of review.findings) {
- *   if (f.triage === 'fix' || f.triage === 'review') {
+ *   if (isFlagged(f)) {
  *     console.log(f.verifier, f.triage, f.verdict, f.statement, f.suggestion?.rewrite);
  *   }
  * }

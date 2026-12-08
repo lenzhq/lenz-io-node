@@ -15,7 +15,7 @@
  * cost 0 checks. The wire field `check.credits.charged` reports checks spent.
  */
 
-import { CheckFailedError, CheckTimeoutError, Lenz } from "lenz-io";
+import { CheckFailedError, CheckTimeoutError, Lenz, isFlagged } from "lenz-io";
 
 const PASSAGE = `
 Acme Corp reported Q3 2025 revenue of $420 million, according to internal notes.
@@ -57,8 +57,8 @@ async function main(): Promise<void> {
           console.log(`  [failed] ${f.statement} (${f.failure?.code})`);
           continue;
         }
-        const flagged = f.triage === "fix" || f.triage === "review";
-        const tag = (f.triage ?? "ok").toUpperCase();
+        const flagged = isFlagged(f);
+        const tag = (f.triage ?? (flagged ? "issue" : "ok")).toUpperCase();
         console.log(`  [${tag}] ${f.verdict} (${f.confidence}): ${f.statement}`);
         if (f.rationale) console.log(`    ${f.rationale}`);
         if (flagged && f.suggestion?.rewrite) {
