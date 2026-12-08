@@ -80,7 +80,7 @@ for (const f of review.findings) {
 }
 ```
 
-`review` extracts the draft's statements and inline citations, prioritizes the most check-worthy items up to `maxChecks` (`0..100`, default `30`), runs the applicable verifiers (`fact`, `citation`, `math`, `logic`, plus `visual` on `.docx`/`.pdf` uploads), and escalates uncertain or contested factual statements through the four-stage verification pipeline automatically at no extra check cost:
+`review` extracts the draft's statements and inline citations, prioritizes the most check-worthy items up to `maxChecks` (`0..100`, default `30`), and runs the applicable verifiers (`fact`, `citation`, `math`, `logic`, plus `visual` on `.docx`/`.pdf` uploads), at 1 check per checked factual statement:
 
 ```ts
 await client.review({
@@ -348,7 +348,7 @@ Existing code calling `assess` (`POST /api/v1/assess`) and `verify` / `verifyBat
 
 ## How verification works
 
-When a factual statement runs through the full verification pipeline, Lenz executes four stages across multiple models from independent vendors:
+A `fact` check runs four stages across multiple models from independent vendors:
 
 `Framing → Research → Panel Review → Conclusion`
 
@@ -357,7 +357,7 @@ When a factual statement runs through the full verification pipeline, Lenz execu
 3. **Panel Review** — three independent reviewers on models from different vendors score the same verified evidence on source quality, evidence fit, and claim precision (adding tie-breaker seats when the panel splits). Disagreement is preserved in the trace rather than averaged away.
 4. **Conclusion** — synthesizes the evidence and reviewer scores into a verdict, confidence band, rationale, citations, and (when a full report is generated) an auditable trace at `finding.fact.url` (`https://lenz.io/workbench/<id>`).
 
-In `/review` and `/check` (`verifier: "fact"`), fact verification adapts automatically — escalating uncertain or contested statements to the full four-stage pipeline at no extra check cost.
+In `/review` and `/check` (`verifier: "fact"`), every factual statement runs through the same `fact` verifier at 1 check per statement.
 
 ## Quickstart demo
 
@@ -800,7 +800,7 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
 
 Supported webhook events mapped by `LenzWebhooks` and `isEvent`:
 
-- **`review.completed`**, **`review.failed`**, **`review.cancelled`** (`ReviewCompleted`, `ReviewFailed`, `ReviewCancelled`) — carry `reviewId`, `eventId`, and the full `review` (`ReviewFull`, as `client.getReview` returns it). Internal escalations inside a review fire no separate `verification.*` events.
+- **`review.completed`**, **`review.failed`**, **`review.cancelled`** (`ReviewCompleted`, `ReviewFailed`, `ReviewCancelled`) — carry `reviewId`, `eventId`, and the full `review` (`ReviewFull`, as `client.getReview` returns it). Fact checks inside a review fire no separate `verification.*` events.
 - **`check.completed`**, **`check.failed`**, **`check.cancelled`** (`CheckCompleted`, `CheckFailed`, `CheckCancelled`) — carry `checkId`, `eventId`, and the full `check` (`CheckResult`, as `client.getCheck` returns it).
 - **`certificate.timestamped`** (`CertificateTimestamped`) — fires when the qualified RFC 3161 timestamp anchor lands on a warranty certificate. Carries `coverage` (`Coverage`, including `certificate_id` and `certificate_url`) rather than a verification result. Because the warranty terms ([lenz.io/warranty](https://lenz.io/warranty)) require the certificate's timestamp to precede publication or delivery, automated publishing pipelines that rely on warranty cover should gate publication on `certificate.timestamped` rather than `completed`.
 - **Legacy events:** `verification.completed`, `verification.failed`, `verification.cancelled`, `verification.needs_input`, and `citecheck.completed`, `citecheck.failed`, `citecheck.cancelled`.
@@ -819,7 +819,7 @@ Every Lenz plan draws from a single check balance (**1 action = 1 check**). Note
 
 | Action / Verifier                                                                     | Checks                                                                                                                                                                                                                  |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fact` (`check` / `checkAndWait`, `review` fact statements, legacy `verify`/`assess`) | **1 check** per statement, whether or not an issue is found (full four-stage escalations inside `review` and `check` cost **0 extra checks**; failed rows cost **0 checks**)                                            |
+| `fact` (`check` / `checkAndWait`, `review` fact statements, legacy `verify`/`assess`) | **1 check** per statement, whether or not an issue is found (failed rows cost **0 checks**)                                                                                                                             |
 | `citation` (`check` / `checkAndWait`, `review` citations, legacy `citecheck`)         | **1 check** per checked citation, whether or not an issue is found (unreadable/unchecked sources, cached judgments and failed rows cost **0 checks**)                                                                   |
 | `math`, `logic` (standalone `check` / `checkAndWait`)                                 | **1 check** per item, whether or not an issue is found (failed rows cost **0 checks**)                                                                                                                                  |
 | `math`, `visual`, `logic` (inside `review` / `reviewFile`)                            | **0 checks** when clean (pass silently, no finding emitted); **1 check** per surfaced issue (`triage: "fix"` or `"review"`). `visual` runs on figures in uploaded `.docx` / `.pdf` files; standalone `check` rejects it |
