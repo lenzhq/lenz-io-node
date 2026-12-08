@@ -509,7 +509,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
   ]),
   Suggestion: new Set(["rewrite", "edits"]),
   SuggestedEditItem: new Set(["start", "end", "text", "replacement"]),
-  FactFindingDetail: new Set(["url", "sources", "coverage"]),
+  FactFindingDetail: new Set(["url", "sources", "sources_researched", "coverage"]),
   TraceSource: new Set(["title", "url", "source_name"]),
   CitationFindingDetail: new Set([
     "cited",
@@ -890,6 +890,7 @@ describe("contract", () => {
             sources: [
               { title: "EUR-Lex", url: "https://eur-lex.europa.eu/", source_name: "EUR-Lex" },
             ],
+            sources_researched: 24,
             coverage: loadFixture("verifications_detail_covered.json")["coverage"],
           },
           citation: null,
