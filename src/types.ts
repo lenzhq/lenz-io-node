@@ -2201,6 +2201,8 @@ export interface Suggestion extends RawBody {
 export interface FactFindingDetail extends RawBody {
   /** Web sources examined for this statement. */
   sources: TraceSource[];
+  /** Number of web sources examined while researching this statement; `null` when not recorded. */
+  sources_researched?: number | null;
   /** Address of the full report on lenz.io, or `null` when no full report was generated. */
   url: string | null;
   /**

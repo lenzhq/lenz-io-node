@@ -509,7 +509,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
   ]),
   Suggestion: new Set(["rewrite", "edits"]),
   SuggestedEditItem: new Set(["start", "end", "text", "replacement"]),
-  FactFindingDetail: new Set(["url", "sources", "coverage"]),
+  FactFindingDetail: new Set(["url", "sources", "sources_researched", "coverage"]),
   TraceSource: new Set(["title", "url", "source_name"]),
   CitationFindingDetail: new Set([
     "cited",
@@ -890,6 +890,7 @@ describe("contract", () => {
             sources: [
               { title: "EUR-Lex", url: "https://eur-lex.europa.eu/", source_name: "EUR-Lex" },
             ],
+            sources_researched: 24,
             coverage: loadFixture("verifications_detail_covered.json")["coverage"],
           },
           citation: null,
@@ -899,6 +900,17 @@ describe("contract", () => {
       failure: null,
     };
     expect(walk(checkCovered, "CheckResult", "")).toEqual([]);
+
+    const withNullSourcesResearched = structuredClone(checkCovered);
+    (withNullSourcesResearched.findings[0]!.fact as Record<string, unknown>)["sources_researched"] =
+      null;
+    expect(walk(withNullSourcesResearched, "CheckResult", "")).toEqual([]);
+
+    const withoutSourcesResearched = structuredClone(checkCovered);
+    delete (withoutSourcesResearched.findings[0]!.fact as Record<string, unknown>)[
+      "sources_researched"
+    ];
+    expect(walk(withoutSourcesResearched, "CheckResult", "")).toEqual([]);
 
     const withRogueCoverageKey = structuredClone(checkCovered);
     (withRogueCoverageKey.findings[0]!.fact.coverage as Record<string, unknown>)["rogue_key"] = 1;
