@@ -64,9 +64,9 @@ const DRAFT =
   "Water boils at 100 degrees Celsius, according to [the entry](https://en.wikipedia.org/wiki/Boiling_point).";
 
 /** The completed body with its rows set back to waiting. */
-function running(): Citecheck {
+function running(status: "running" | "checking" = "running"): Citecheck {
   const body = JSON.parse(JSON.stringify(COMPLETED)) as Citecheck;
-  body.status = "checking";
+  body.status = status;
   body.outcome = null;
   body.completed_at = null;
   body.poll_after_seconds = 5;
@@ -272,6 +272,21 @@ describe("citecheckAndWait()", () => {
       client.citecheckAndWait({ text: DRAFT }, { onUpdate: (c) => seen.push(c.status) }),
     );
     expect(check.outcome).toBe("issues_found");
+    expect(seen).toEqual(["running", "completed"]);
+  });
+
+  it("still accepts legacy status `checking` from older API responses", async () => {
+    const seen: string[] = [];
+    const { fetch } = makeFetch([
+      { status: 202, body: ACCEPTED },
+      { body: running("checking") },
+      { body: COMPLETED },
+    ]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    const check = await drain(
+      client.citecheckAndWait({ text: DRAFT }, { onUpdate: (c) => seen.push(c.status) }),
+    );
+    expect(check.outcome).toBe("issues_found");
     expect(seen).toEqual(["checking", "completed"]);
   });
 
@@ -373,7 +388,7 @@ describe("citecheckAndWait()", () => {
     expect(err).toBeInstanceOf(LenzTimeoutError);
     const t = err as CitecheckTimeoutError;
     expect(t.citecheckId).toBe(CHECK_ID);
-    expect(t.partial?.status).toBe("checking");
+    expect(t.partial?.status).toBe("running");
   });
 });
 

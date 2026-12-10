@@ -416,6 +416,26 @@ describe("reviewAndWait()", () => {
     return pending;
   }
 
+  it("polls queued → running → completed and returns the review", async () => {
+    const runningBody = { ...VERIFYING, status: "running" };
+    const { fetch, calls } = makeFetch([
+      { status: 202, body: ACCEPTED },
+      { body: QUEUED },
+      { body: runningBody },
+      { body: runningBody }, // unchanged: no update fires
+      { body: COMPLETED },
+    ]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    const seen: string[] = [];
+    const review = await drain(
+      client.reviewAndWait({ text: DRAFT }, { onUpdate: (r) => seen.push(r.status) }),
+    );
+    expect(review.outcome).toBe("issues_found");
+    expect(review.credits.charged).toBe(14);
+    expect(seen).toEqual(["queued", "running", "completed"]);
+    expect(calls.slice(1).every((c) => c.url.endsWith("/reviews/442b6aa9"))).toBe(true);
+  });
+
   it("polls queued → assessing → verifying → completed and returns the review", async () => {
     const { fetch, calls } = makeFetch([
       { status: 202, body: ACCEPTED },

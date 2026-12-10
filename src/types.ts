@@ -1608,13 +1608,15 @@ export type CitationVerdict =
 export type FindingVerdict = AccuracyVerdict | CitationVerdict;
 
 /**
- * Where a review stands. `verifying` is skipped when no verification was
- * planned; `completed`, `failed` and `cancelled` are terminal (`cancelled`: it
- * was stopped elsewhere; the original API shape says `failed` with failure
+ * Where a review stands. `running` is the canonical in-progress status on API
+ * `2026-10-11` (`assessing` and `verifying` are kept for legacy `2026-05-13`
+ * responses); `completed`, `failed` and `cancelled` are terminal (`cancelled`:
+ * it was stopped elsewhere; the original API shape says `failed` with failure
  * class `cancelled`).
  */
 export type ReviewStatus =
   | "queued"
+  | "running"
   | "assessing"
   | "verifying"
   | "completed"
@@ -2772,11 +2774,19 @@ export interface CitecheckSummary extends RawBody {
 }
 
 /**
- * Where a citation check stands. `completed`, `failed` and `cancelled` are
- * terminal (`cancelled`: it was stopped elsewhere; the original API shape says
- * `failed` with failure class `cancelled`).
+ * Where a citation check stands. `running` is the canonical in-progress status
+ * on API `2026-10-11` (`checking` is kept for legacy `2026-05-13` responses);
+ * `completed`, `failed` and `cancelled` are terminal (`cancelled`: it was
+ * stopped elsewhere; the original API shape says `failed` with failure class
+ * `cancelled`).
  */
-export type CitecheckStatus = "queued" | "checking" | "completed" | "failed" | "cancelled";
+export type CitecheckStatus =
+  | "queued"
+  | "running"
+  | "checking"
+  | "completed"
+  | "failed"
+  | "cancelled";
 
 /** `GET /citechecks/{id}`: a citation check, with the review's citation rows. */
 export interface Citecheck extends RawBody, ResponseMeta {
@@ -2989,7 +2999,10 @@ export interface ReviewExport {
 
 // ── Verifier check (`POST /check`, `GET /checks/{check_id}`, `POST /checks/{check_id}/cancel`) ──
 
-/** Lifecycle status of a `/check` run. */
+/**
+ * Lifecycle status of a `/check` run. `running` is the canonical in-progress
+ * status (`verifying` is kept for compatibility with earlier responses).
+ */
 export type CheckStatus = "queued" | "running" | "verifying" | "completed" | "failed" | "cancelled";
 
 /**
