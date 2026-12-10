@@ -919,6 +919,7 @@ async function bodyNames(response: Response, key: string): Promise<boolean> {
 
 const REVIEW_STATUSES: readonly string[] = [
   "queued",
+  "running",
   "assessing",
   "verifying",
   "completed",
@@ -1224,7 +1225,7 @@ function isCitecheckBody(body: unknown, citecheckId: string): body is Citecheck 
   return (
     b["citecheck_id"] === citecheckId &&
     typeof b["status"] === "string" &&
-    ["queued", "checking", "completed", "failed", "cancelled"].includes(b["status"]) &&
+    ["queued", "running", "checking", "completed", "failed", "cancelled"].includes(b["status"]) &&
     Array.isArray(b["citations"]) &&
     Array.isArray(b["citation_issues"]) &&
     Array.isArray(b["citation_failures"]) &&

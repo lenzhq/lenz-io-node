@@ -228,7 +228,7 @@ describe("a cancelled review", () => {
 
   it("the status type carries cancelled", () => {
     expectTypeOf<ReviewStatus>().toEqualTypeOf<
-      "queued" | "assessing" | "verifying" | "completed" | "failed" | "cancelled"
+      "queued" | "running" | "assessing" | "verifying" | "completed" | "failed" | "cancelled"
     >();
     expectTypeOf<ReviewFull["status"]>().toEqualTypeOf<ReviewStatus>();
   });
@@ -265,7 +265,7 @@ describe("a cancelled citation check", () => {
 
   it("the status type carries cancelled", () => {
     expectTypeOf<CitecheckStatus>().toEqualTypeOf<
-      "queued" | "checking" | "completed" | "failed" | "cancelled"
+      "queued" | "running" | "checking" | "completed" | "failed" | "cancelled"
     >();
     expectTypeOf<Citecheck["status"]>().toEqualTypeOf<CitecheckStatus>();
   });

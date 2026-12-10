@@ -22,14 +22,17 @@ declare function value<T>(): T;
  * 2026-10-11, which 2.21.0's closed unions do not name:
  *   - a task cancelled elsewhere ends with the status `cancelled` and the
  *     events `*.cancelled`;
+ *   - an in-progress review or citation check reads `status: "running"` on
+ *     `2026-10-11` (collapsing `assessing` / `verifying` and `checking`);
  *   - a completed deep check can read `verdict: "No Public Record"` (the new
  *     `VerificationVerdict`; `VerdictLabel` itself does not change, and
  *     `ReviewIssue.verdict` stays a `VerdictLabel`); it also names a quick
  *     check's `verdict` and the `verdicts` lists of a policy and a request.
  * The reading direction (a new value into an old type) is checked with
- * exactly those taken out: the literal `"cancelled"` from every property
- * named `status`, `"<noun>.cancelled"` from every property named `event`, and
- * `"No Public Record"` from every property named `verdict`. Every other
+ * exactly those taken out: the literals `"cancelled"` and `"running"` from
+ * every property named `status`, `"<noun>.cancelled"` from every property
+ * named `event`, and `"No Public Record"` from every property named
+ * `verdict`. Every other
  * property, union member, literal and string field must still fit unchanged.
  * Functions are left as they are (overloads stay intact): methods are checked
  * through real call forms below, where the returned value goes through it.
@@ -48,7 +51,7 @@ type WithoutNewValues<T> = T extends string | number | boolean | bigint | null |
       : T extends object
         ? {
             [K in keyof T]: K extends "status"
-              ? Exclude<T[K], "cancelled">
+              ? Exclude<T[K], "cancelled" | "running">
               : K extends "event"
                 ? Exclude<T[K], `${string}.cancelled`>
                 : K extends "verdict"
@@ -159,7 +162,7 @@ export const new_CitecheckStarted: New.CitecheckStarted = value<Old.CitecheckSta
 export const old_CitecheckStarted: Old.CitecheckStarted = value<New.CitecheckStarted>();
 export const new_CitecheckStatus: New.CitecheckStatus = value<Old.CitecheckStatus>();
 export const old_CitecheckStatus: Old.CitecheckStatus =
-  value<Exclude<New.CitecheckStatus, "cancelled">>();
+  value<Exclude<New.CitecheckStatus, "cancelled" | "running">>();
 export const new_CitecheckSummary: New.CitecheckSummary = value<Old.CitecheckSummary>();
 export const old_CitecheckSummary: Old.CitecheckSummary = value<New.CitecheckSummary>();
 export const new_GetReviewOptions: New.GetReviewOptions = value<Old.GetReviewOptions>();
@@ -234,7 +237,8 @@ export const old_ReviewResult: Old.ReviewResult = value<WithoutNewValues<New.Rev
 export const new_ReviewStarted: New.ReviewStarted = value<Old.ReviewStarted>();
 export const old_ReviewStarted: Old.ReviewStarted = value<New.ReviewStarted>();
 export const new_ReviewStatus: New.ReviewStatus = value<Old.ReviewStatus>();
-export const old_ReviewStatus: Old.ReviewStatus = value<Exclude<New.ReviewStatus, "cancelled">>();
+export const old_ReviewStatus: Old.ReviewStatus =
+  value<Exclude<New.ReviewStatus, "cancelled" | "running">>();
 export const new_ReviewSummary: New.ReviewSummary = value<Old.ReviewSummary>();
 export const old_ReviewSummary: Old.ReviewSummary = value<New.ReviewSummary>();
 export const new_ReviewVerification: New.ReviewVerification = value<Old.ReviewVerification>();
