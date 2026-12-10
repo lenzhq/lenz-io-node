@@ -2269,7 +2269,18 @@ export interface TriageCounts extends RawBody {
 
 /** One verification finding produced by running a verifier (`fact`, `citation`, `math`, `visual`, `logic`) on a statement. */
 export interface Finding extends RawBody {
+  /** 0-based position of this finding in the returned `findings` array. */
   index: number;
+  /**
+   * 0-based index within the parent review for this verifier: statement index
+   * for `fact`, `math`, and `logic`; citation or figure occurrence index for
+   * `citation` and `visual`; or the 0-based input item index on standalone
+   * `/check`. Pass as `items[].reviewIndex` (or `review_index`) on
+   * `check({ reviewId, items })` for checkable verifiers (`fact`, `citation`,
+   * `math`, `logic`; not `visual`). Absent on responses from servers predating
+   * the field.
+   */
+  review_index?: number;
   verifier: VerifierKind;
   status: FindingStatus;
   /** Server-classified action bucket (`"fix" | "review" | "ok" | "not_checked"`). */
@@ -2289,18 +2300,24 @@ export interface Finding extends RawBody {
   failure: Failure | null;
 }
 
-/**
- * One unchecked statement or citation found past the review's budget
- * (`ReviewEnvelope.unchecked`). Pass directly inside `client.check({ reviewId, items: [item] })`
- * or as `{ reviewIndex: item.index }` to check it against the parent review.
- */
-export interface UncheckedItem extends RawBody {
-  verifier: "fact" | "citation";
+interface UncheckedItemBase extends RawBody {
   index: number;
   statement: string;
   citation: string | null;
   positions: Position[];
 }
+
+/**
+ * One unchecked statement, citation, or figure found past the review's budget
+ * (`ReviewEnvelope.unchecked`). For checkable verifiers (`fact` and `citation`),
+ * pass directly inside `client.check({ reviewId, items: [item] })` or as
+ * `{ reviewIndex: item.index }` to check it against the parent review
+ * (`visual` items are not accepted on standalone `/check`).
+ */
+export type UncheckedItem =
+  | (UncheckedItemBase & { verifier: "fact" })
+  | (UncheckedItemBase & { verifier: "citation" })
+  | (UncheckedItemBase & { verifier: "visual" });
 
 /**
  * Live progress snapshot of an in-flight `/review` or `/check` run.
@@ -2418,9 +2435,10 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
    */
   citation_failures: ReviewCitationFailure[];
   /**
-   * Statements and citations found past the selected budget (`maxChecks` / `maxCitations`),
-   * in document order. Send any item to `client.check({ reviewId, items: [item] })`
-   * (or `{ reviewIndex: item.index }`) to check it. `null` until the draft is read.
+   * Statements, citations, and figures found past the selected budget (`maxChecks` / `maxCitations`),
+   * in document order. Send any checkable item (`fact` or `citation`) to
+   * `client.check({ reviewId, items: [item] })` (or `{ reviewIndex: item.index }`) to check it.
+   * `null` until the draft is read.
    */
   unchecked?: UncheckedItem[] | null;
   /**
@@ -2977,12 +2995,15 @@ export type CheckStatus = "queued" | "running" | "verifying" | "completed" | "fa
 /**
  * One item passed to `client.check({ items })` or `client.check({ statements })`:
  * either a statement string, an {@link ExtractedStatement} (`{ statement, positions? }`),
+ * a checkable {@link UncheckedItem} (`verifier: "fact" | "citation"`),
  * or a structured statement/citation item.
  */
 export type CheckItemInput =
   | string
-  | UncheckedItem
+  | Exclude<UncheckedItem, { verifier: "visual" }>
   | {
+      /** Only checkable `UncheckedItem` rows carry `verifier` (`"visual"` items are rejected). */
+      verifier?: never;
       /** Statement text to check (optional when `reviewId` and `reviewIndex` / `review_index` are set). */
       statement?: string;
       /** With `reviewId`: 0-based statement or citation occurrence index in the parent review. */

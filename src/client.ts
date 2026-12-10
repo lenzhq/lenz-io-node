@@ -2724,6 +2724,20 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
       );
     }
     const fields = item as Record<string, unknown>;
+    if (fields["verifier"] === "visual") {
+      throw argumentError(
+        `check(): items[${i}] has verifier "visual", which is not supported on /check.`,
+        "invalid_argument",
+        `items[${i}]`,
+      );
+    }
+    if (fields["status"] !== undefined) {
+      throw argumentError(
+        `check(): items[${i}] looks like a Finding object (has "status"). Pass { reviewIndex: finding.review_index } with reviewId or { statement: finding.statement } instead.`,
+        "invalid_argument",
+        `items[${i}]`,
+      );
+    }
     const isUncheckedItem =
       (fields["verifier"] === "fact" || fields["verifier"] === "citation") &&
       typeof fields["index"] === "number" &&
