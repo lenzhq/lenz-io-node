@@ -2300,6 +2300,13 @@ export interface Finding extends RawBody {
   failure: Failure | null;
 }
 
+interface UncheckedItemBase extends RawBody {
+  index: number;
+  statement: string;
+  citation: string | null;
+  positions: Position[];
+}
+
 /**
  * One unchecked statement, citation, or figure found past the review's budget
  * (`ReviewEnvelope.unchecked`). For checkable verifiers (`fact` and `citation`),
@@ -2307,13 +2314,10 @@ export interface Finding extends RawBody {
  * `{ reviewIndex: item.index }` to check it against the parent review
  * (`visual` items are not accepted on standalone `/check`).
  */
-export interface UncheckedItem extends RawBody {
-  verifier: "fact" | "citation" | "visual";
-  index: number;
-  statement: string;
-  citation: string | null;
-  positions: Position[];
-}
+export type UncheckedItem =
+  | (UncheckedItemBase & { verifier: "fact" })
+  | (UncheckedItemBase & { verifier: "citation" })
+  | (UncheckedItemBase & { verifier: "visual" });
 
 /**
  * Live progress snapshot of an in-flight `/review` or `/check` run.
@@ -2991,12 +2995,15 @@ export type CheckStatus = "queued" | "running" | "verifying" | "completed" | "fa
 /**
  * One item passed to `client.check({ items })` or `client.check({ statements })`:
  * either a statement string, an {@link ExtractedStatement} (`{ statement, positions? }`),
+ * a checkable {@link UncheckedItem} (`verifier: "fact" | "citation"`),
  * or a structured statement/citation item.
  */
 export type CheckItemInput =
   | string
-  | UncheckedItem
+  | Exclude<UncheckedItem, { verifier: "visual" }>
   | {
+      /** Only checkable `UncheckedItem` rows carry `verifier` (`"visual"` items are rejected). */
+      verifier?: never;
       /** Statement text to check (optional when `reviewId` and `reviewIndex` / `review_index` are set). */
       statement?: string;
       /** With `reviewId`: 0-based statement or citation occurrence index in the parent review. */

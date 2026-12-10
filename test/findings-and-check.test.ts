@@ -10,6 +10,7 @@ import {
   isEvent,
   isFlagged,
   type Check,
+  type CheckItemInput,
   type CheckResult,
   type Finding,
   type FindingTriage,
@@ -1549,10 +1550,30 @@ describe("Finding.review_index and UncheckedItem visual verifier", () => {
       citation: null,
       positions: [],
     };
+    const mixedUnchecked: UncheckedItem[] = [
+      {
+        verifier: "fact",
+        index: 0,
+        statement: "A fact statement.",
+        citation: null,
+        positions: [],
+      },
+      visualUnchecked,
+    ];
+    const checkableItems: CheckItemInput[] = mixedUnchecked.filter((u) => u.verifier === "fact");
+
+    // Compile-time guard: visual UncheckedItem and unfiltered UncheckedItem are not assignable to CheckItemInput.
+    // @ts-expect-error visual UncheckedItem is excluded from CheckItemInput
+    const invalidVisualItem: CheckItemInput = visualUnchecked;
+    // @ts-expect-error unfiltered UncheckedItem may be visual and is excluded from CheckItemInput
+    const invalidMixedItems: CheckItemInput[] = mixedUnchecked;
 
     expect(withReviewIndex.review_index).toBe(5);
     expect(withoutReviewIndex.review_index).toBeUndefined();
     expect(visualUnchecked.verifier).toBe("visual");
+    expect(checkableItems).toHaveLength(1);
+    expect(invalidVisualItem).toBe(visualUnchecked);
+    expect(invalidMixedItems).toBe(mixedUnchecked);
   });
 
   it("preserves review_index (including 0) and leaves absent review_index undefined on /review and /check", async () => {
@@ -1718,11 +1739,51 @@ describe("Finding.review_index and UncheckedItem visual verifier", () => {
       citation: null,
       positions: [],
     };
+    for (const badVisual of [
+      visualUnchecked,
+      { ...visualUnchecked, reviewIndex: 0 },
+      { verifier: "visual", reviewIndex: 0, statement: "Figure 4 chart" },
+      { verifier: "visual", review_index: 0, positions: null, statement: "Figure 4 chart" },
+    ]) {
+      await expect(
+        client.check({
+          verifier: "fact",
+          reviewId: "rev_parent",
+          items: [badVisual as unknown as CheckItemInput],
+        }),
+      ).rejects.toMatchObject({
+        name: "LenzValidationError",
+        code: "invalid_argument",
+        param: "items[0]",
+      });
+    }
+
+    // Raw Finding objects (with or without review_index / positions) must be rejected
+    // rather than leaking Finding fields (status, verdict, fact, etc.) onto the wire.
+    const legacyFindingNoReviewIndex = { ...SAMPLE_FACT_FINDING, index: 2 };
+    const findingWithNullPositions: Finding = {
+      ...SAMPLE_FACT_FINDING,
+      index: 0,
+      review_index: 5,
+      positions: null,
+    };
+    for (const rawFinding of [legacyFindingNoReviewIndex, findingWithNullPositions]) {
+      await expect(
+        client.check({
+          verifier: "fact",
+          reviewId: "rev_parent",
+          items: [rawFinding as unknown as CheckItemInput],
+        }),
+      ).rejects.toMatchObject({
+        name: "LenzValidationError",
+        code: "invalid_argument",
+        param: "items[0]",
+      });
+    }
     await expect(
       client.check({
         verifier: "fact",
-        reviewId: "rev_parent",
-        items: [visualUnchecked],
+        items: [findingWithNullPositions as unknown as CheckItemInput],
       }),
     ).rejects.toMatchObject({
       name: "LenzValidationError",
@@ -1730,19 +1791,7 @@ describe("Finding.review_index and UncheckedItem visual verifier", () => {
       param: "items[0]",
     });
 
-    // A Finding without review_index must not be misclassified as an UncheckedItem
-    // (which would wrongly send its priority-order `index` as `review_index`).
-    const legacyFindingNoReviewIndex = { ...SAMPLE_FACT_FINDING, index: 2 };
-    await expect(
-      client.check({
-        verifier: "fact",
-        reviewId: "rev_parent",
-        items: [legacyFindingNoReviewIndex as unknown as UncheckedItem],
-      }),
-    ).rejects.toMatchObject({
-      name: "LenzValidationError",
-      code: "conflicting_input",
-      param: "items[0].positions",
-    });
+    // None of the rejected validation calls above sent a network request.
+    expect(sentBodies).toHaveLength(1);
   });
 });
