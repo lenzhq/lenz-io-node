@@ -494,6 +494,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
   ]),
   Finding: new Set([
     "index",
+    "review_index",
     "verifier",
     "status",
     "is_issue",
@@ -874,6 +875,7 @@ describe("contract", () => {
       findings: [
         {
           index: 0,
+          review_index: 0,
           verifier: "fact",
           status: "completed",
           is_issue: false,
@@ -911,6 +913,10 @@ describe("contract", () => {
       "sources_researched"
     ];
     expect(walk(withoutSourcesResearched, "CheckResult", "")).toEqual([]);
+
+    const withoutReviewIndex = structuredClone(checkCovered);
+    delete (withoutReviewIndex.findings[0] as Record<string, unknown>)["review_index"];
+    expect(walk(withoutReviewIndex, "CheckResult", "")).toEqual([]);
 
     const withRogueCoverageKey = structuredClone(checkCovered);
     (withRogueCoverageKey.findings[0]!.fact.coverage as Record<string, unknown>)["rogue_key"] = 1;

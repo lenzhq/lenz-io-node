@@ -2724,9 +2724,23 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
       );
     }
     const fields = item as Record<string, unknown>;
+    if (
+      fields["verifier"] === "visual" &&
+      typeof fields["index"] === "number" &&
+      fields["status"] === undefined &&
+      fields["review_index"] === undefined &&
+      fields["reviewIndex"] === undefined
+    ) {
+      throw argumentError(
+        `check(): items[${i}] has verifier "visual", which is not supported on /check.`,
+        "invalid_argument",
+        `items[${i}]`,
+      );
+    }
     const isUncheckedItem =
       (fields["verifier"] === "fact" || fields["verifier"] === "citation") &&
       typeof fields["index"] === "number" &&
+      fields["status"] === undefined &&
       fields["review_index"] === undefined &&
       fields["reviewIndex"] === undefined;
     if (isUncheckedItem) {

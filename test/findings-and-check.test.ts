@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   CheckFailedError,
   CheckTimeoutError,
@@ -20,6 +20,7 @@ import {
   type RunWarning,
   type Stats,
   type TriageCounts,
+  type UncheckedItem,
 } from "../src/index.js";
 import { withCheckDefaults, withReviewDefaults } from "../src/reviewDefaults.js";
 
@@ -1531,5 +1532,217 @@ describe("server-side triage, run result, and getReview triage filter", () => {
     expect(normalized.result).toBe("needs_review");
     expect(normalized.stats?.completed).toBe(2);
     expect(normalized.stats?.triage).toEqual({ fix: 1, review: 0, ok: 0, not_checked: 0 });
+  });
+});
+
+describe("Finding.review_index and UncheckedItem visual verifier", () => {
+  it("types Finding.review_index as optional number and widens UncheckedItem.verifier to include visual", () => {
+    expectTypeOf<Finding["review_index"]>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<UncheckedItem["verifier"]>().toEqualTypeOf<"fact" | "citation" | "visual">();
+
+    const withReviewIndex: Finding = { ...SAMPLE_FACT_FINDING, review_index: 5 };
+    const withoutReviewIndex: Finding = { ...SAMPLE_FACT_FINDING };
+    const visualUnchecked: UncheckedItem = {
+      verifier: "visual",
+      index: 2,
+      statement: "Figure 3 shows revenue doubled in Q4.",
+      citation: null,
+      positions: [],
+    };
+
+    expect(withReviewIndex.review_index).toBe(5);
+    expect(withoutReviewIndex.review_index).toBeUndefined();
+    expect(visualUnchecked.verifier).toBe("visual");
+  });
+
+  it("preserves review_index (including 0) and leaves absent review_index undefined on /review and /check", async () => {
+    const priorityFactFinding: Finding = {
+      ...SAMPLE_FACT_FINDING,
+      index: 0,
+      review_index: 5,
+    };
+    const priorityCitationFinding: Finding = {
+      ...SAMPLE_CITATION_FINDING,
+      index: 1,
+      review_index: 0,
+    };
+    const visualFinding: Finding = {
+      index: 2,
+      review_index: 1,
+      verifier: "visual",
+      status: "completed",
+      is_issue: true,
+      statement: "Figure 2 bar heights do not match the labeled percentages.",
+      positions: null,
+      verdict: "Inaccurate",
+      confidence: "high",
+      rationale: "The bar labeled 40% is shorter than the bar labeled 25%.",
+      suggestion: null,
+      fact: null,
+      citation: null,
+      failure: null,
+    };
+    const legacyFindingWithoutReviewIndex: Finding = {
+      ...SAMPLE_FACT_FINDING,
+      index: 3,
+    };
+    const uncheckedItems: UncheckedItem[] = [
+      {
+        verifier: "fact",
+        index: 30,
+        statement: "Unchecked statement",
+        citation: null,
+        positions: [],
+      },
+      {
+        verifier: "visual",
+        index: 12,
+        statement: "Figure 13 chart",
+        citation: null,
+        positions: [],
+      },
+    ];
+
+    for (const legacyAliases of [true, false]) {
+      const client = new Lenz({
+        apiKey: "lenz_test",
+        legacyAliases,
+        fetch: async (url) => {
+          const path = new URL(String(url)).pathname;
+          if (path.endsWith("/reviews/rev_idx")) {
+            return jsonResponse({
+              review_id: "rev_idx",
+              view: "full",
+              status: "completed",
+              outcome: "issues_found",
+              created_at: "2026-10-11T10:00:00Z",
+              completed_at: "2026-10-11T10:02:00Z",
+              language: "en",
+              credits: { charged: 3 },
+              poll_after_seconds: null,
+              findings: [
+                priorityFactFinding,
+                priorityCitationFinding,
+                visualFinding,
+                legacyFindingWithoutReviewIndex,
+              ],
+              unchecked: uncheckedItems,
+              failure: null,
+            });
+          }
+          if (path.endsWith("/checks/chk_idx")) {
+            return jsonResponse({
+              check_id: "chk_idx",
+              verifier: "fact",
+              status: "completed",
+              outcome: "issues_found",
+              created_at: "2026-10-11T10:00:00Z",
+              completed_at: "2026-10-11T10:00:10Z",
+              language: "en",
+              poll_after_seconds: null,
+              credits: { charged: 2 },
+              findings: [
+                { ...SAMPLE_FACT_FINDING, index: 0, review_index: 0 },
+                { ...SAMPLE_FACT_FINDING, index: 1 },
+              ],
+              failure: null,
+            });
+          }
+          throw new Error(`Unexpected path: ${path}`);
+        },
+      });
+
+      const rev = await client.getReview("rev_idx");
+      expect(rev.findings[0]?.index).toBe(0);
+      expect(rev.findings[0]?.review_index).toBe(5);
+      expect(rev.findings[1]?.index).toBe(1);
+      expect(rev.findings[1]?.review_index).toBe(0);
+      expect(rev.findings[2]?.verifier).toBe("visual");
+      expect(rev.findings[2]?.review_index).toBe(1);
+      expect(rev.findings[3]?.review_index).toBeUndefined();
+      expect("review_index" in (rev.findings[3] ?? {})).toBe(false);
+      expect(rev.unchecked?.[1]?.verifier).toBe("visual");
+      expect(rev.unchecked?.[1]?.index).toBe(12);
+
+      const chk = await client.getCheck("chk_idx");
+      expect(chk.findings[0]?.review_index).toBe(0);
+      expect(chk.findings[1]?.review_index).toBeUndefined();
+      expect("review_index" in (chk.findings[1] ?? {})).toBe(false);
+    }
+  });
+
+  it("handles Finding.review_index on check({ reviewId, items }) and rejects visual UncheckedItem", async () => {
+    const sentBodies: Record<string, unknown>[] = [];
+    const client = new Lenz({
+      apiKey: "lenz_test",
+      fetch: async (_url, init) => {
+        sentBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return jsonResponse({
+          check_id: "chk_ref",
+          verifier: "math",
+          status: "completed",
+          outcome: "clean",
+          created_at: "2026-10-11T10:00:00Z",
+          completed_at: "2026-10-11T10:00:02Z",
+          language: "en",
+          poll_after_seconds: null,
+          credits: { charged: 1 },
+          findings: [],
+          failure: null,
+        });
+      },
+    });
+
+    const finding: Finding = { ...SAMPLE_FACT_FINDING, index: 0, review_index: 5 };
+    const zeroIndexFinding: Finding = { ...SAMPLE_FACT_FINDING, index: 1, review_index: 0 };
+
+    await client.check({
+      verifier: "math",
+      reviewId: "rev_parent",
+      items: [
+        { reviewIndex: finding.review_index },
+        { review_index: zeroIndexFinding.review_index },
+      ],
+    });
+
+    expect(sentBodies[0]).toEqual({
+      verifier: "math",
+      review_id: "rev_parent",
+      items: [{ review_index: 5 }, { review_index: 0 }],
+    });
+
+    const visualUnchecked: UncheckedItem = {
+      verifier: "visual",
+      index: 3,
+      statement: "Figure 4 chart",
+      citation: null,
+      positions: [],
+    };
+    await expect(
+      client.check({
+        verifier: "fact",
+        reviewId: "rev_parent",
+        items: [visualUnchecked],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "invalid_argument",
+      param: "items[0]",
+    });
+
+    // A Finding without review_index must not be misclassified as an UncheckedItem
+    // (which would wrongly send its priority-order `index` as `review_index`).
+    const legacyFindingNoReviewIndex = { ...SAMPLE_FACT_FINDING, index: 2 };
+    await expect(
+      client.check({
+        verifier: "fact",
+        reviewId: "rev_parent",
+        items: [legacyFindingNoReviewIndex as unknown as UncheckedItem],
+      }),
+    ).rejects.toMatchObject({
+      name: "LenzValidationError",
+      code: "conflicting_input",
+      param: "items[0].positions",
+    });
   });
 });
