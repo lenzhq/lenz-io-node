@@ -1732,7 +1732,7 @@ export interface EscalationPolicy extends RawBody {
   max_assessments: number;
   /** @deprecated No-op retained for 4.x compatibility. Always "standard" when omitted by the server. */
   depth: "standard" | "low";
-  /** How many of the draft's statements to fact-check (0-100, default 30). */
+  /** How many of the draft's statements and citations to check (`>= 0`; `null` when uncapped). */
   max_checks?: number | null;
   /**
    * How many of the draft's citations the review checks; `0` (or `null` from
@@ -2641,12 +2641,12 @@ export interface ReviewInput {
   /** Assessment confidence bands that escalate to full verification. Default `["low"]`; `[]` means no band rule. */
   confidence?: ConfidenceBand[];
   /**
-   * How many of the draft's statements, most check-worthy first, to fact-check
-   * (0-100, default 30). `0` checks no statement (with `maxCitations`: a review
-   * of the draft's citations only).
+   * Optional cap on total checks across all verifiers (`>= 0`, no upper cap;
+   * checks all extracted statements and citations when omitted). `0` checks no
+   * statement (with `maxCitations`: a review of the draft's citations only).
    */
   maxChecks?: number;
-  /** Snake_case alias for `maxChecks` (0-100, default 30). */
+  /** Snake_case alias for `maxChecks` (`>= 0`, no upper cap; checks all when omitted). */
   max_checks?: number;
   /**
    * Optional subset of verifiers to run (`"fact"`, `"citation"`, `"math"`,
@@ -2655,7 +2655,7 @@ export interface ReviewInput {
   verifiers?: VerifierKind[];
   /**
    * How many of the draft's claims, most check-worthy first, get an initial
-   * assessment (0-100). Default 30; `0` checks no claim (with `maxCitations`:
+   * assessment (`>= 0`; checks all when omitted). `0` checks no claim (with `maxCitations`:
    * a review of the draft's citations only).
    */
   maxAssessments?: number;
@@ -3008,16 +3008,16 @@ export interface ReviewFileOptions extends RequestOptions {
   verdicts?: VerificationVerdict[];
   /** Assessment confidence bands that escalate to full verification. */
   confidence?: ConfidenceBand[];
-  /** How many of the document's statements to fact-check (0-100, default 30). */
+  /** Optional cap on total checks across all verifiers (`>= 0`, no upper cap; checks all extracted statements and citations when omitted). */
   maxChecks?: number;
-  /** Snake_case alias for `maxChecks` (0-100, default 30). */
+  /** Snake_case alias for `maxChecks` (`>= 0`, no upper cap; checks all when omitted). */
   max_checks?: number;
   /**
    * Optional subset of verifiers to run (`"fact"`, `"citation"`, `"math"`,
    * `"visual"`, `"logic"`). Omit to run all five verifiers.
    */
   verifiers?: VerifierKind[];
-  /** How many of the document's claims get an initial assessment (0-100, default 30). */
+  /** How many of the document's claims get an initial assessment (`>= 0`; checks all when omitted). */
   maxAssessments?: number;
   /** The full-verification cap (0-20). */
   maxVerifications?: number;

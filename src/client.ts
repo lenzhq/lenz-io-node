@@ -2223,7 +2223,6 @@ function normalizeSuppliedSources(
   });
 }
 
-const MAX_REVIEW_CHECKS = 100;
 const REVIEW_CONTEXT_MAX = 1500;
 
 function isBareUrl(text: string): boolean {
@@ -2403,14 +2402,9 @@ function resolveMaxChecks(input: Record<string, unknown>, where: string): number
   checkAliases(input, MAX_CHECKS_ALIASES, where, undefinedIsAbsent, "maxChecks");
   const value = input["max_checks"] !== undefined ? input["max_checks"] : input["maxChecks"];
   if (value === undefined) return undefined;
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < 0 ||
-    value > MAX_REVIEW_CHECKS
-  ) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
     throw argumentError(
-      `${where}: maxChecks must be an integer between 0 and ${MAX_REVIEW_CHECKS}.`,
+      `${where}: maxChecks must be an integer >= 0.`,
       "invalid_argument",
       "maxChecks",
     );
@@ -3833,7 +3827,7 @@ export class Lenz {
    * Returns the receipt at once; read the review with `getReview`, wait with
    * `reviewAndWait`, or receive `review.completed` at your webhook.
    *
-   * Pass `maxChecks` (0–100, default 30) to cap total checks across verifiers, and
+   * Pass `maxChecks` (`>= 0`, no upper cap; checks all extracted statements and citations when omitted) to cap total checks across verifiers, and
    * `suggestEdits: true` to compute minimal span replacements (`finding.suggestion.edits`).
    * Each fact statement costs 1 check (fuller fact investigations inside `/review` carry 0 extra charge),
    * each checked citation costs 1 check, and internal `math` / `visual` / `logic` verifiers cost 0 checks

@@ -244,10 +244,11 @@ describe("reviewFile()", () => {
       { status: 202, body: { review_id: "r2", status: "queued" } },
       { status: 202, body: { review_id: "r3", status: "queued" } },
       { status: 202, body: { review_id: "r4", status: "queued" } },
+      { status: 202, body: { review_id: "r5", status: "queued" } },
       {
         status: 200,
         body: {
-          review_id: "r4",
+          review_id: "r5",
           view: "full",
           status: "completed",
           outcome: "clean",
@@ -306,15 +307,17 @@ describe("reviewFile()", () => {
       maxChecks: 100,
       max_checks: 100,
     });
+    await client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "d.docx", maxChecks: 200 });
     await client.reviewFileAndWait(new Uint8Array([1, 2, 3]), {
-      filename: "d.docx",
+      filename: "e.docx",
       maxChecks: 45,
     });
 
     expect((calls[0]!.init.body as FormData).get("max_checks")).toBe("80");
     expect((calls[1]!.init.body as FormData).get("max_checks")).toBe("0");
     expect((calls[2]!.init.body as FormData).get("max_checks")).toBe("100");
-    expect((calls[3]!.init.body as FormData).get("max_checks")).toBe("45");
+    expect((calls[3]!.init.body as FormData).get("max_checks")).toBe("200");
+    expect((calls[4]!.init.body as FormData).get("max_checks")).toBe("45");
 
     await expect(
       client.reviewFile(new Uint8Array([1, 2, 3]), {
@@ -328,7 +331,7 @@ describe("reviewFile()", () => {
       param: "maxChecks",
     });
 
-    for (const bad of [-1, 101, 2.5, Number.NaN, null as unknown as number]) {
+    for (const bad of [-1, 2.5, Number.NaN, null as unknown as number]) {
       await expect(
         client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "f.docx", maxChecks: bad }),
       ).rejects.toMatchObject({
