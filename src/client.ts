@@ -21,8 +21,8 @@
  *   byte-identical English path. The omit-when-empty convention exists
  *   precisely to avoid that.
  *
- * Three primary API surfaces: `review` checks a whole draft across five
- * verifiers (`fact`, `citation`, `math`, `visual`, `logic`) and returns
+ * Three primary API surfaces: `review` checks a whole draft across six
+ * verifiers (`fact`, `citation`, `math`, `visual`, `logic`, `reference`) and returns
  * unified `findings[]` with `suggestion` (`rewrite` and `edits`); `extract`
  * (`statements[]`) and `check` (`findings[]`) are its composable parts for
  * custom pipelines. Legacy `assess`, `verify`, `verifyBatch`, and `citecheck`
@@ -2372,6 +2372,7 @@ const VALID_REVIEW_VERIFIERS: ReadonlySet<string> = new Set([
   "math",
   "visual",
   "logic",
+  "reference",
 ]);
 
 function resolveVerifiers(
@@ -2382,7 +2383,7 @@ function resolveVerifiers(
   if (raw === undefined) return undefined;
   if (!Array.isArray(raw) || raw.length === 0) {
     throw argumentError(
-      `${where}: verifiers must be a non-empty array of valid verifiers ("fact", "citation", "math", "visual", "logic").`,
+      `${where}: verifiers must be a non-empty array of valid verifiers ("fact", "citation", "math", "visual", "logic", "reference").`,
       "invalid_argument",
       "verifiers",
     );
@@ -2392,7 +2393,7 @@ function resolveVerifiers(
   for (const item of raw) {
     if (typeof item !== "string" || !VALID_REVIEW_VERIFIERS.has(item)) {
       throw argumentError(
-        `${where}: verifiers must contain only "fact", "citation", "math", "visual", or "logic" (got ${shown(item)}).`,
+        `${where}: verifiers must contain only "fact", "citation", "math", "visual", "logic", or "reference" (got ${shown(item)}).`,
         "invalid_argument",
         "verifiers",
       );
@@ -2920,6 +2921,13 @@ function citecheckBody(input: CitecheckInput): Record<string, unknown> {
 function checkBody(input: CheckOptions): Record<string, unknown> {
   const inputRecord = input as unknown as Record<string, unknown>;
   const verifier = input.verifier ?? "fact";
+  if (verifier === "visual" || verifier === "reference") {
+    throw argumentError(
+      `check(): verifier "${verifier}" is not supported on /check.`,
+      "invalid_argument",
+      "verifier",
+    );
+  }
 
   checkAliases(
     inputRecord,
@@ -2997,9 +3005,9 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
       );
     }
     const fields = item as Record<string, unknown>;
-    if (fields["verifier"] === "visual") {
+    if (fields["verifier"] === "visual" || fields["verifier"] === "reference") {
       throw argumentError(
-        `check(): items[${i}] has verifier "visual", which is not supported on /check.`,
+        `check(): items[${i}] has verifier "${fields["verifier"]}", which is not supported on /check.`,
         "invalid_argument",
         `items[${i}]`,
       );
@@ -3880,7 +3888,7 @@ export class Lenz {
   /**
    * Start a review of a draft (text up to 150,000 characters, or one public http(s) URL to a web page,
    * Google Doc, direct PDF URL (.pdf and arxiv.org/pdf/<id>), YouTube video, direct image (.png, .jpg, .webp), or direct audio (.mp3, .m4a, .wav, .ogg, .webm)): Lenz extracts statements and citations,
-   * runs the applicable verifiers (`fact`, `citation`, `math`, `logic`), and returns unified `findings[]`,
+   * runs the applicable verifiers (`fact`, `citation`, `math`, `logic`, `reference`), and returns unified `findings[]`,
    * `unchecked[]`, and `suggestion` (`rewrite` and `edits`).
    * Returns the receipt at once; read the review with `getReview`, wait with
    * `reviewAndWait`, or receive `review.completed` at your webhook.
@@ -3888,7 +3896,7 @@ export class Lenz {
    * Pass `maxChecks` (`>= 0`, no upper cap; checks all extracted statements and citations when omitted) to cap total checks across verifiers, and
    * `suggestEdits: true` to compute minimal span replacements (`finding.suggestion.edits`).
    * Each fact statement costs 1 check (fuller fact investigations inside `/review` carry 0 extra charge),
-   * each checked citation costs 1 check, and internal `math` / `visual` / `logic` verifiers cost 0 checks
+   * each checked citation costs 1 check, and internal `math` / `visual` / `logic` / `reference` verifiers cost 0 checks
    * when clean and 1 check when an issue is surfaced.
    *
    * A resend with the same `idempotencyKey` within 24 hours returns the same
@@ -4238,8 +4246,8 @@ export class Lenz {
 
   /**
    * Run a specific verifier (`"fact"`, `"citation"`, `"math"`, or `"logic"`)
-   * on 1 to 20 statements (`POST /api/v1/check`). `"visual"` is rejected here;
-   * it runs on figures in uploaded files through {@link reviewFile}.
+   * on 1 to 20 statements (`POST /api/v1/check`). `"visual"` and `"reference"` are rejected here;
+   * they run inside {@link review} / {@link reviewFile}.
    *
    * Returns a completed `CheckResult` (`status: "completed"`, with `findings[]`)
    * when the verifier completes synchronously (`math`, `logic`, or cached `fact`),

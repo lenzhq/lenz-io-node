@@ -4,8 +4,8 @@
  *     npm install lenz-io
  *
  * Check the facts, figures, and citations in your work. Three primary API
- * surfaces (`review`, `extract`, `check`) across five verifiers (`fact`,
- * `citation`, `math`, `visual`, `logic`):
+ * surfaces (`review`, `extract`, `check`) across six verifiers (`fact`,
+ * `citation`, `math`, `visual`, `logic`, `reference`):
  *
  * - `review` / `reviewFile` — check a whole document, URL, image, or audio
  *   recording in one async call; returns unified `findings[]`, `unchecked[]`,

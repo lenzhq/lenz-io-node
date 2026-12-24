@@ -5,8 +5,8 @@
  *   npx tsx examples/core/quickstart.ts
  *
  * Three endpoints cover the integration surface:
- *   - `review` checks a whole document across five verifiers (`fact`,
- *     `citation`, `math`, `visual`, `logic`) up to `maxChecks` (default 30)
+ *   - `review` checks a whole document across six verifiers (`fact`,
+ *     `citation`, `math`, `visual`, `logic`, `reference`) up to `maxChecks` (default 30)
  *     and returns unified `findings[]` plus any `unchecked[]` items.
  *   - `extract` pulls atomic `statements[]` out of text, URLs, or files
  *     (1 check when at least one statement is returned and not cached; 0 when

@@ -7,7 +7,7 @@
  *
  * `maxChecks` (0–100, default 30) caps checks across all verifiers, citations
  * included. Fact and citation checks cost 1 check per item checked; `math`,
- * `visual` (on `reviewFile`), and `logic` cost 0 checks when clean and 1 check
+ * `visual` (on `reviewFile`), `logic`, and `reference` cost 0 checks when clean and 1 check
  * when an issue is surfaced. `review.credits.charged` reports checks spent.
  */
 

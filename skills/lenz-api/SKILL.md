@@ -1,7 +1,7 @@
 ---
 name: lenz-api
 description: >-
-  Verify factual statements, figures, internal logic, and source citations in text, URLs, or documents using the Lenz Accuracy Verification API (/review, /extract, /check) and the official lenz-io TypeScript/Node.js SDK. Use when an agent needs to review whole drafts across all five verifiers (fact, citation, math, visual, logic), extract atomic statements, run targeted verifier checks, or integrate document accuracy verification into publishing, research, or LLM output pipelines.
+  Verify factual statements, figures, internal logic, and source citations in text, URLs, or documents using the Lenz Accuracy Verification API (/review, /extract, /check) and the official lenz-io TypeScript/Node.js SDK. Use when an agent needs to review whole drafts across all six verifiers (fact, citation, math, visual, logic, reference), extract atomic statements, run targeted verifier checks, or integrate document accuracy verification into publishing, research, or LLM output pipelines.
 ---
 
 # Lenz Accuracy Verification API (`lenz-api`)
@@ -18,7 +18,7 @@ Lenz checks the facts, figures, and citations in your work so you can sign off o
 | **Extract** (`POST /api/v1/extract`, `POST /api/v1/extract/file`) | `extract`, `extractFile`                                                                                                                                   | `statements[]` (`{ statement, positions }`), `status` (`ready \| not_a_claim \| no_match`), `language`         |
 | **Check** (`POST /api/v1/check`, `GET /api/v1/checks/{check_id}`) | `check`, `checkAndWait`, `getCheck`, `cancelCheck`                                                                                                         | `findings[]`, `outcome`, `credits.charged`                                                                     |
 
-## Five Verifiers
+## Six Verifiers
 
 Both `/review` and `/check` emit the same unified `Finding` shape (`verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `failure`):
 
@@ -27,6 +27,7 @@ Both `/review` and `/check` emit the same unified `Finding` shape (`verifier`, `
 - **`math`** — Checks table sums, percentages, rates, and cross-section figures against the document itself. Clean checks pass silently (0 checks); only surfaced issues emit a finding.
 - **`visual`** — Checks figures, charts, and tables in `.pdf` and `.docx` files uploaded to `reviewFile` / `reviewFileAndWait` (not standalone `/check`). Clean checks pass silently (0 checks); only surfaced issues emit a finding.
 - **`logic`** — Checks closed-book logical consistency across the document. Clean checks pass silently (0 checks); only surfaced issues emit a finding.
+- **`reference`** — Checks internal cross-references within a document inside `review` / `reviewFile` (not standalone `/check`). Clean checks pass silently (0 checks); only surfaced issues emit a finding.
 
 ## Authentication & Installation
 
@@ -204,7 +205,7 @@ Usage is metered in **checks** (`1 action = 1 check`). On the wire, JSON payload
 
 - **`fact` check**: 1 check per statement checked. Fuller four-stage investigations inside `/review` and `/check` are prepaid (0 extra checks).
 - **`citation` check**: 1 check per citation checked. Unreadable or cached citations cost 0 checks.
-- **`math`, `visual`, `logic` checks**: 0 checks when clean; 1 check when an issue is surfaced.
+- **`math`, `visual`, `logic`, `reference` checks**: 0 checks when clean; 1 check when an issue is surfaced.
 - **Standalone `/extract` (`/extract/file`)**: 1 check per call that returns at least 1 statement and is not cached; 0 checks when no statements are found or on a cache hit (1,000 calls/day cap).
 - **Failed items & cache hits**: 0 checks. Verdict caching is strictly per-account (never shared across customers), with a 24h default TTL and 1h for time-sensitive statements.
 

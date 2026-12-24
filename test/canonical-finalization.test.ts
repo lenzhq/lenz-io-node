@@ -224,12 +224,49 @@ describe("verifiers option on review surfaces", () => {
     const completed = await client.reviewAndWait(
       {
         text: "Sample draft.",
-        verifiers: ["fact", "math", "logic"],
+        verifiers: ["fact", "math", "logic", "reference"],
       },
       { timeoutMs: 1000 },
     );
     expect(completed.review_id).toBe("rev_v1");
-    expect(sentJson(calls[1]!)["verifiers"]).toEqual(["fact", "math", "logic"]);
+    expect(sentJson(calls[1]!)["verifiers"]).toEqual(["fact", "math", "logic", "reference"]);
+  });
+
+  it("review() and reviewFile() accept verifiers: ['reference']", async () => {
+    const { fetch, calls } = makeFetch([
+      { status: 202, body: { review_id: "rev_ref1", status: "queued" } },
+      { status: 202, body: { review_id: "rev_ref2", status: "queued" } },
+    ]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+
+    await client.review({
+      text: "See Section 4.2 below.",
+      verifiers: ["reference"],
+    });
+    expect(sentJson(calls[0]!)["verifiers"]).toEqual(["reference"]);
+
+    await client.reviewFile(new Uint8Array([1, 2, 3]), {
+      filename: "report.docx",
+      verifiers: ["reference"],
+    });
+    const form = calls[1]!.init.body as FormData;
+    expect(JSON.parse(String(form.get("verifiers")))).toEqual(["reference"]);
+  });
+
+  it("check() rejects review-only verifiers ('visual' and 'reference') client-side", async () => {
+    const { fetch, calls } = makeFetch([]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+
+    for (const unsupported of ["visual", "reference"] as const) {
+      await expect(
+        client.check({ verifier: unsupported, items: ["Sample statement."] }),
+      ).rejects.toMatchObject({
+        name: "LenzValidationError",
+        code: "invalid_argument",
+        param: "verifier",
+      });
+    }
+    expect(calls).toHaveLength(0);
   });
 
   it("reviewFile() and reviewFileAndWait() serialize verifiers as JSON form field", async () => {
@@ -392,6 +429,12 @@ describe("check history and delete methods", () => {
     });
     await expect(
       client.listChecks({ verifier: "visual" as unknown as "fact" }),
+    ).rejects.toMatchObject({
+      code: "invalid_argument",
+      param: "verifier",
+    });
+    await expect(
+      client.listChecks({ verifier: "reference" as unknown as "fact" }),
     ).rejects.toMatchObject({
       code: "invalid_argument",
       param: "verifier",
