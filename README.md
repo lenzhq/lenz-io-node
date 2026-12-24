@@ -80,12 +80,12 @@ for (const f of review.findings) {
 }
 ```
 
-`review` extracts the draft's statements and inline citations, prioritizes the most check-worthy items up to `maxChecks` (`0..100`, default `30`), and runs the applicable verifiers (`fact`, `citation`, `math`, `logic`, plus `visual` on `.docx`/`.pdf` uploads), at 1 check per checked factual statement:
+`review` extracts the draft's statements and inline citations and checks all of them, or the most check-worthy items up to `maxChecks` (`>= 0`) if you set it. It runs the applicable verifiers (`fact`, `citation`, `math`, `logic`, plus `visual` on `.docx`/`.pdf` uploads), at 1 check per checked factual statement:
 
 ```ts
 await client.review({
   text: draft,
-  maxChecks: 30, // total checks across verifiers (0-100, default 30)
+  maxChecks: 30, // cap on total checks across verifiers (>= 0; omit to check everything)
   suggestEdits: true, // compute minimal span replacements in finding.suggestion.edits
   suppliedSources: [{ title: "Internal Q3 Filing", text: "..." }], // optional reference documents
 });
@@ -660,7 +660,7 @@ Since 3.0 the SDK asks for API version `2026-10-11` (`X-Lenz-API-Version`) and r
 | `getReview(id, { triage: ["fix", "review"] })` (add `"not_checked"` to include failed findings)                  | `getReview(id, { view: "issues" })`                              |
 | `review` / `check` → `findings` (`Finding[]`)                                                                    | `issues`, `claims`, `citations`, `citation_issues`               |
 | `review` → `unchecked` (`UncheckedItem[]`)                                                                       | `more_claims`, `more_claim_locations`, `more_citations`          |
-| `review` input `maxChecks` (`0..100`, default `30`)                                                              | `escalate`, `maxAssessments`, `maxVerifications`, `maxCitations` |
+| `review` input `maxChecks` (`>= 0`, omit to check all)                                                           | `escalate`, `maxAssessments`, `maxVerifications`, `maxCitations` |
 | `check` input `suggestEdits`                                                                                     | `suggestRewrite`                                                 |
 | `extract` → `statements` (`[{ statement, positions }]`)                                                          | `claims`, `claim`, `identified_claims`, `locations`              |
 | `finding.status` / `assess` row `status` (`completed` \| `failed`)                                               | `verdict === "Error"`                                            |
