@@ -169,19 +169,24 @@ export interface RawBody {
 export interface ResponseMeta {
   readonly httpStatus?: number;
   readonly headers?: Record<string, string>;
+  /** True when the server returned a stored idempotent replay without starting new work. */
+  readonly idempotentReplayed?: boolean;
 }
 
 /**
- * {@link ResponseMeta} with both members required: what a top-level call's
- * result always carries (since 3.2), so code reading `out.httpStatus` /
- * `out.headers` needs no guard. Nested objects, a wait's verification and a
- * `verifyBatchAndWait` row keep the optional {@link ResponseMeta}. `getStatus`
- * and `verifyBatch`, the methods the waits call through (and that 2.x code
- * overrides), keep their plain types; their results carry both at runtime.
+ * {@link ResponseMeta} with `httpStatus` and `headers` required: what a
+ * top-level call's result always carries (since 3.2), so code reading
+ * `out.httpStatus` / `out.headers` needs no guard. Nested objects, a wait's
+ * verification and a `verifyBatchAndWait` row keep the optional
+ * {@link ResponseMeta}. `getStatus` and `verifyBatch`, the methods the waits
+ * call through (and that 2.x code overrides), keep their plain types; their
+ * results carry both at runtime.
  */
 export interface ResultMeta {
   readonly httpStatus: number;
   readonly headers: Record<string, string>;
+  /** True when the server returned a stored idempotent replay without starting new work. */
+  readonly idempotentReplayed?: boolean;
 }
 
 /** A top-level call's result: `T` with {@link ResultMeta}. Since 3.2. */
