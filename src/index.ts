@@ -133,6 +133,8 @@ export type {
   CheckWebhookPayload,
   CitationCited,
   CitationFindingDetail,
+  MathFindingDetail,
+  VisualFindingDetail,
   CitationRegistry,
   CitationSourcePage,
   CitationVerdict,
