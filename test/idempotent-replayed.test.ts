@@ -388,4 +388,98 @@ describe("idempotentReplayed preserved across *AndWait helpers", () => {
       expect(Object.keys(out)).not.toContain("idempotentReplayed");
     }
   });
+
+  it("derives *AndWait replay state from POST headers even when the 202 body has an idempotentReplayed key", async () => {
+    // Body carries truthy string "false" without header -> must NOT falsely propagate true.
+    const spoofed = makeServer((s) => {
+      if (s.method === "POST") {
+        return {
+          status: 202,
+          body: { review_id: "r1", status: "queued", idempotentReplayed: "false" },
+        };
+      }
+      return { body: COMPLETED_REVIEW };
+    });
+    const outSpoofed = await new Lenz({
+      apiKey: "lenz_t",
+      fetch: spoofed.fetch,
+      legacyAliases: false,
+    }).reviewAndWait({ text: "Draft." });
+    expect(outSpoofed.idempotentReplayed).toBe(false);
+
+    // Body carries false WITH Idempotent-Replayed: true header -> must still propagate true.
+    const masked = makeServer((s) => {
+      if (s.method === "POST") {
+        return {
+          status: 202,
+          body: { review_id: "r1", status: "queued", idempotentReplayed: false },
+          headers: { "Idempotent-Replayed": "true" },
+        };
+      }
+      return { body: COMPLETED_REVIEW };
+    });
+    const outMasked = await new Lenz({
+      apiKey: "lenz_t",
+      fetch: masked.fetch,
+      legacyAliases: false,
+    }).reviewAndWait({ text: "Draft." });
+    expect(outMasked.idempotentReplayed).toBe(true);
+  });
+
+  it("applies idempotentReplayed before onUpdate (even if onUpdate freezes the object) and ignores GET-only headers", async () => {
+    const seenInCallback: Array<boolean | undefined> = [];
+    const replayedSrv = makeServer((s) => {
+      if (s.method === "POST") {
+        return {
+          status: 202,
+          body: { review_id: "r1", status: "queued" },
+          headers: { "Idempotent-Replayed": "true" },
+        };
+      }
+      return { body: COMPLETED_REVIEW };
+    });
+    const out = await new Lenz({ apiKey: "lenz_t", fetch: replayedSrv.fetch }).reviewAndWait(
+      { text: "Draft." },
+      {
+        onUpdate(r) {
+          seenInCallback.push(r.idempotentReplayed);
+          Object.freeze(r);
+        },
+      },
+    );
+    expect(seenInCallback).toEqual([true]);
+    expect(out.idempotentReplayed).toBe(true);
+
+    // Fresh POST + stray Idempotent-Replayed: true on GET -> must report false (POST governs).
+    const getOnlySrv = makeServer((s) => {
+      if (s.method === "POST") {
+        return { status: 202, body: { review_id: "r1", status: "queued" } };
+      }
+      return { body: COMPLETED_REVIEW, headers: { "Idempotent-Replayed": "true" } };
+    });
+    const getOnlyOut = await new Lenz({ apiKey: "lenz_t", fetch: getOnlySrv.fetch }).reviewAndWait({
+      text: "Draft.",
+    });
+    expect(getOnlyOut.idempotentReplayed).toBe(false);
+  });
+
+  it("verifyBatchAndWait rows do not carry idempotentReplayed (use verifyBatch for receipt metadata)", async () => {
+    const { fetch } = makeServer((s) => {
+      if (s.method === "POST") {
+        return {
+          status: 202,
+          body: { batch_id: "b1", items: [{ task_id: "t1", claim: "Water boils at 100 C." }] },
+          headers: { "Idempotent-Replayed": "true" },
+        };
+      }
+      return { body: { task_id: "t1", status: "completed", result: COMPLETED_VERIFICATION } };
+    });
+    const rows = await new Lenz({ apiKey: "lenz_t", fetch }).verifyBatchAndWait({
+      claims: [{ claim: "Water boils at 100 C." }],
+    });
+    expect(rows).toHaveLength(1);
+    expect(
+      (rows[0] as unknown as { idempotentReplayed?: boolean }).idempotentReplayed,
+    ).toBeUndefined();
+  });
 });

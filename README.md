@@ -1284,13 +1284,18 @@ Every error of a call that sent a key carries it as `err.idempotencyKey`,
 including the timeout of a `*AndWait` (resending it with that key returns the
 work already started). A plain new call mints a new key and can run twice.
 
-Every top-level response also carries a non-enumerable `idempotentReplayed`
-boolean: `true` when the server returned a stored idempotent replay without
-starting new work (`Idempotent-Replayed: true`), and `false` otherwise. On
-`*AndWait` helpers (`reviewAndWait`, `reviewFileAndWait`, `checkAndWait`,
-`citecheckAndWait`, `verifyAndWait`), an `Idempotent-Replayed: true` on the
-initial `POST` is preserved as `idempotentReplayed: true` on the final polled
-result.
+Every top-level response carrying `ResponseMeta` also includes a non-enumerable
+`idempotentReplayed` boolean on success: `true` when the HTTP response carried
+`Idempotent-Replayed: true` (including when an automatic SDK retry replays after
+a lost response), and `false` otherwise (a 409 `idempotency_conflict` receipt
+reports `settledByConflict: true` and `idempotentReplayed: false`). On `*AndWait`
+helpers (`reviewAndWait`, `reviewFileAndWait`, `checkAndWait`, `citecheckAndWait`,
+`verifyAndWait`), `idempotentReplayed` reflects the initial `POST` response and
+is preserved through subsequent `GET` polls onto the final returned result (and
+into `onUpdate`). Pure `GET` waits (`wait`), boolean-returning `delete*` calls,
+thrown errors, and `verifyBatchAndWait` (which returns an array of SDK-built
+rows; call `verifyBatch` directly to read the receipt's metadata) do not carry
+`idempotentReplayed`.
 
 ## Steering extract
 
@@ -1670,17 +1675,18 @@ Like `raw`, they are not enumerable keys, so a copy drops them: a spread
 deep-equal do not carry or compare them. Read them from the result itself
 (or copy them by name). Each read of `headers` is a fresh copy. `reviewAndWait` /
 `citecheckAndWait` report their final poll's. Only the top-level result has
-them: an object nested in it (`out.claims[0]`, `status.result`), a wait's
-verification (read from inside the final poll's body) and a
+them: an object nested in it (`out.claims[0]`, `status.result`), a `wait()`
+verification (read from inside the final poll's body; `verifyAndWait` still
+attaches `idempotentReplayed` from its initial `POST`) and a
 `verifyBatchAndWait` row (built by the SDK) do not. A `review` / `citecheck`
 receipt settled by a 409 that names the job carries that 409's (see
-[Idempotency](#idempotency)). An object that carries its own key of either
-name keeps it. The `ResponseMeta` type names them (both optional), and the
-response types extend it.
+[Idempotency](#idempotency)). An object that carries its own key of any of
+those names keeps it. The `ResponseMeta` type names them (all optional), and
+the response types extend it.
 
-On the result of a top-level call both are required in the types (since
-3.2): the methods return `Result<T>` (`T & ResultMeta`, where `ResultMeta` is
-`{ httpStatus: number; headers: Record<string, string> }`), so
+On the result of a top-level call `httpStatus` and `headers` are required in
+the types (since 3.2): the methods return `Result<T>` (`T & ResultMeta`, where
+`ResultMeta` is `{ httpStatus: number; headers: Record<string, string>; idempotentReplayed?: boolean }`), so
 `out.httpStatus` is a `number` with no guard. Nested objects, a wait's
 verification and a `verifyBatchAndWait` row keep `ResponseMeta`. `getStatus`
 and `verifyBatch`, which the waits call through and 2.x code overrides, keep

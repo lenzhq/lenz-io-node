@@ -1632,6 +1632,20 @@ function defineMeta(target: object, meta: ResponseMetaSource): void {
 }
 
 /**
+ * Whether the HTTP response behind `from` carried `Idempotent-Replayed: true`.
+ * Reads `RESPONSE_META` so a same-named JSON field on the body cannot mask or
+ * spoof the header; falls back to strict `=== true` for plain objects returned
+ * by subclass overrides.
+ */
+function wasIdempotentReplayed(from: object): boolean {
+  const meta = RESPONSE_META.get(from);
+  if (meta !== undefined) {
+    return meta.idempotentReplayed ?? isIdempotentReplayed(meta.headers);
+  }
+  return (from as { idempotentReplayed?: unknown }).idempotentReplayed === true;
+}
+
+/**
  * Sets or updates the non-enumerable `idempotentReplayed` metadata on `target`
  * (e.g. preserving `true` from an initial `202` POST onto the final polled
  * result of a `*AndWait` helper), without overwriting an enumerable key from
@@ -4160,20 +4174,28 @@ export class Lenz {
     return asResult(
       await withIdempotencyKey(idempotencyKey, async () => {
         const started = await this._submitCitecheck(body, idempotencyKey, transportOf(call));
+        const replayed = wasIdempotentReplayed(started);
         const citecheckId = acceptedId("citecheck_id", started.citecheck_id, started);
         const deadline = Date.now() + timeoutMs;
         const ended = { value: false };
-        const final = await this._cancellingOnAbort(
+        return this._cancellingOnAbort(
           cancelOnAbort,
           call,
           "citecheck",
           () => (ended.value ? [] : [citecheckId]),
           () =>
             withAbortContext({ citecheckId }, () =>
-              this._waitCitecheck(citecheckId, deadline, timeoutMs, onUpdate, call, ended),
+              this._waitCitecheck(
+                citecheckId,
+                deadline,
+                timeoutMs,
+                onUpdate,
+                call,
+                ended,
+                replayed,
+              ),
             ),
         );
-        return started.idempotentReplayed ? setIdempotentReplayed(final, true) : final;
       }),
     );
   }
@@ -4185,6 +4207,7 @@ export class Lenz {
     onUpdate: CitecheckAndWaitOptions["onUpdate"],
     call: Call,
     ended?: { value: boolean },
+    idempotentReplayed?: boolean,
   ): Promise<Citecheck> {
     return this._waitJob<Citecheck>({
       deadline,
@@ -4192,6 +4215,7 @@ export class Lenz {
       id: ["citecheck_id", citecheckId],
       call,
       ...(ended ? { ended } : {}),
+      ...(idempotentReplayed !== undefined ? { idempotentReplayed } : {}),
       // The raw body, so the guard judges what the server sent: a default
       // filled first would let a bare `{citecheck_id, status}` pass as a result.
       read: async (transport) => {
@@ -4556,6 +4580,7 @@ export class Lenz {
     return asResult(
       await withIdempotencyKey(idempotencyKey, async () => {
         const started = await this._submitCheck(body, idempotencyKey, transportOf(call));
+        const replayed = wasIdempotentReplayed(started);
         const checkId = acceptedId("check_id", started.check_id, started);
         if (
           started.status === "completed" ||
@@ -4577,17 +4602,16 @@ export class Lenz {
         }
         const deadline = Date.now() + timeoutMs;
         const ended = { value: false };
-        const final = await this._cancellingOnAbort(
+        return this._cancellingOnAbort(
           cancelOnAbort,
           call,
           "check",
           () => (ended.value ? [] : [checkId]),
           () =>
             withAbortContext({ checkId }, () =>
-              this._waitCheck(checkId, deadline, timeoutMs, onUpdate, call, ended),
+              this._waitCheck(checkId, deadline, timeoutMs, onUpdate, call, ended, replayed),
             ),
         );
-        return started.idempotentReplayed ? setIdempotentReplayed(final, true) : final;
       }),
     );
   }
@@ -4599,6 +4623,7 @@ export class Lenz {
     onUpdate: CheckAndWaitOptions["onUpdate"],
     call: Call,
     ended?: { value: boolean },
+    idempotentReplayed?: boolean,
   ): Promise<CheckResult> {
     return this._waitJob<CheckResult>({
       deadline,
@@ -4606,6 +4631,7 @@ export class Lenz {
       id: ["check_id", checkId],
       call,
       ...(ended ? { ended } : {}),
+      ...(idempotentReplayed !== undefined ? { idempotentReplayed } : {}),
       read: async (transport) => {
         const raw = await this._readCheck(checkId, transport);
         return isCheckBody(raw, checkId) && aliasesOn(this)
@@ -4872,12 +4898,13 @@ export class Lenz {
           transportOf(call),
           "reviewAndWait()",
         );
+        const replayed = wasIdempotentReplayed(started);
         const reviewId = acceptedId("review_id", started.review_id, started);
         // The wait's clock starts once the review is accepted, as every other
         // wait's does.
         const deadline = Date.now() + timeoutMs;
         const ended = { value: false };
-        const final = await this._cancellingOnAbort(
+        return this._cancellingOnAbort(
           cancelOnAbort,
           call,
           "review",
@@ -4896,10 +4923,10 @@ export class Lenz {
                 timedOut: (last) => new ReviewTimeoutError(reviewId, last, timeoutMs),
                 onUpdate,
                 ended,
+                idempotentReplayed: replayed,
               }),
             ),
         );
-        return started.idempotentReplayed ? setIdempotentReplayed(final, true) : final;
       }),
     );
   }
@@ -5093,11 +5120,12 @@ export class Lenz {
           maxRetries: options.maxRetries,
         };
         const started = await this.reviewFile(file, submitOptions);
+        const replayed = wasIdempotentReplayed(started);
         const reviewId = acceptedId("review_id", started.review_id, started);
         const deadline = Date.now() + timeoutMs;
         const ended = { value: false };
         try {
-          const final = await this._cancellingOnAbort(
+          return await this._cancellingOnAbort(
             cancelOnAbort,
             call,
             "review",
@@ -5115,10 +5143,10 @@ export class Lenz {
                   timedOut: (last) => new ReviewTimeoutError(reviewId, last, timeoutMs),
                   onUpdate,
                   ended,
+                  idempotentReplayed: replayed,
                 }),
               ),
           );
-          return started.idempotentReplayed ? setIdempotentReplayed(final, true) : final;
         } catch (exc) {
           if (cancelOnTimeout && exc instanceof ReviewTimeoutError && !ended.value) {
             try {
@@ -5263,6 +5291,8 @@ export class Lenz {
     onUpdate?: (current: T) => void;
     /** Set once a poll reads the job ended (`cancelOnAbort` then sends no cancel). */
     ended?: { value: boolean };
+    /** When set (by `*AndWait`), applied to polled results before `onUpdate` and return. */
+    idempotentReplayed?: boolean;
   }): Promise<T> {
     const { deadline } = job;
     const signals = job.call?.signals ?? NO_SIGNALS;
@@ -5340,6 +5370,9 @@ export class Lenz {
         }
       }
       if (current) {
+        if (job.idempotentReplayed !== undefined) {
+          setIdempotentReplayed(current, job.idempotentReplayed);
+        }
         if (
           job.ended &&
           (current.status === "completed" ||
@@ -5407,6 +5440,7 @@ export class Lenz {
     const idempotencyKey = await callIdempotencyKey(input);
     return withIdempotencyKey(idempotencyKey, async () => {
       const accepted = await this.submit(input, idempotencyKey, transportOf(call));
+      const replayed = wasIdempotentReplayed(accepted);
       acceptedId("task_id", accepted.task_id, accepted);
       this.log("info", `[lenz-io] Submitted task: ${accepted.task_id}`);
       // This call owns the cancel: the wait below is not handed the flag,
@@ -5427,7 +5461,7 @@ export class Lenz {
             return this.wait === Lenz.prototype.wait ? waiting : raceAbort(waiting, call.signals);
           }),
       );
-      return setIdempotentReplayed(verification, accepted.idempotentReplayed === true);
+      return setIdempotentReplayed(verification, replayed);
     });
   }
 
