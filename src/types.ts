@@ -2343,6 +2343,21 @@ export interface TriageCounts extends RawBody {
 }
 
 /** One verification finding produced by running a verifier (`fact`, `citation`, `math`, `visual`, `logic`, `reference`) on a statement. */
+/** Math-verifier (`verifier === "math"`) reported vs. computed values. */
+export interface MathFindingDetail extends RawBody {
+  reported: string | null;
+  computed: string | null;
+  difference: string | null;
+  kind?: string | null;
+}
+
+/** Visual-verifier (`verifier === "visual"`) exhibit vs. prose details. */
+export interface VisualFindingDetail extends RawBody {
+  figure_label: string | null;
+  figure_value: string | null;
+  prose_claim: string | null;
+}
+
 export interface Finding extends RawBody {
   /** 0-based position of this finding in the returned `findings` array. */
   index: number;
@@ -2372,6 +2387,8 @@ export interface Finding extends RawBody {
   suggestion: Suggestion | null;
   fact: FactFindingDetail | null;
   citation: CitationFindingDetail | null;
+  math?: MathFindingDetail | null;
+  visual?: VisualFindingDetail | null;
   failure: Failure | null;
 }
 
