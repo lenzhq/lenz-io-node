@@ -51,8 +51,10 @@ export async function topLevel(c: Lenz): Promise<void> {
   const typed: Result<TaskAccepted> = await c.verify({ claim: "a" });
   const status: number = typed.httpStatus;
   const location: string | undefined = typed.headers["location"];
+  const replayed: boolean | undefined = typed.idempotentReplayed;
   void status;
   void location;
+  void replayed;
 }
 
 export async function nestedStayOptional(c: Lenz): Promise<void> {

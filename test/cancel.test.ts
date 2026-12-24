@@ -255,6 +255,7 @@ describe("cancel(taskId)", () => {
       readonly raw?: Record<string, unknown>;
       readonly httpStatus?: number;
       readonly headers?: Record<string, string>;
+      readonly idempotentReplayed?: boolean;
     }>();
   });
 });

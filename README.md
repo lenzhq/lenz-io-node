@@ -1284,6 +1284,14 @@ Every error of a call that sent a key carries it as `err.idempotencyKey`,
 including the timeout of a `*AndWait` (resending it with that key returns the
 work already started). A plain new call mints a new key and can run twice.
 
+Every top-level response also carries a non-enumerable `idempotentReplayed`
+boolean: `true` when the server returned a stored idempotent replay without
+starting new work (`Idempotent-Replayed: true`), and `false` otherwise. On
+`*AndWait` helpers (`reviewAndWait`, `reviewFileAndWait`, `checkAndWait`,
+`citecheckAndWait`, `verifyAndWait`), an `Idempotent-Replayed: true` on the
+initial `POST` is preserved as `idempotentReplayed: true` on the final polled
+result.
+
 ## Steering extract
 
 `extract` returns the checkable statements it finds (`out.statements`), ranked most check-worthy
@@ -1654,6 +1662,7 @@ started.httpStatus; // 202
 started.headers?.["location"]; // the review's URL (review and citecheck receipts send it)
 started.headers?.["retry-after"]; // a wait, when the answer states one
 started.headers?.["x-request-id"]; // quote it on a support ticket
+started.idempotentReplayed; // true when the server returned a stored idempotent replay
 ```
 
 Like `raw`, they are not enumerable keys, so a copy drops them: a spread
