@@ -163,8 +163,9 @@ describe("review()", () => {
     expect(preserved.policy.depth).toBe("low");
   });
 
-  it("sends top-level max_checks via maxChecks or max_checks (0-100) and validates range/conflicts", async () => {
+  it("sends top-level max_checks via maxChecks or max_checks (>= 0, no upper cap) and validates range/conflicts", async () => {
     const { fetch, calls } = makeFetch([
+      { status: 202, body: ACCEPTED },
       { status: 202, body: ACCEPTED },
       { status: 202, body: ACCEPTED },
       { status: 202, body: ACCEPTED },
@@ -175,12 +176,14 @@ describe("review()", () => {
     await client.review({ text: DRAFT, maxChecks: 75 });
     await client.review({ text: DRAFT, max_checks: 0 });
     await client.review({ text: DRAFT, maxChecks: 100, max_checks: 100 });
+    await client.review({ text: DRAFT, maxChecks: 200 });
     await client.reviewAndWait({ text: DRAFT, maxChecks: 42 });
 
     expect(sentBody(calls[0]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 75 });
     expect(sentBody(calls[1]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 0 });
     expect(sentBody(calls[2]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 100 });
-    expect(sentBody(calls[3]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 42 });
+    expect(sentBody(calls[3]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 200 });
+    expect(sentBody(calls[4]!)).toEqual({ text: DRAFT, visibility: "private", max_checks: 42 });
 
     await expect(
       client.review({ text: DRAFT, maxChecks: 10, max_checks: 20 }),
@@ -190,7 +193,7 @@ describe("review()", () => {
       param: "maxChecks",
     });
 
-    for (const bad of [-1, 101, 1.5, Number.NaN, null as unknown as number]) {
+    for (const bad of [-1, 1.5, Number.NaN, null as unknown as number]) {
       await expect(client.review({ text: DRAFT, maxChecks: bad })).rejects.toMatchObject({
         name: "LenzValidationError",
         code: "invalid_argument",
