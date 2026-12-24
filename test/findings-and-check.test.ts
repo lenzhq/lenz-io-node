@@ -1775,6 +1775,7 @@ describe("Finding.review_index and UncheckedItem visual verifier", () => {
       { ...visualUnchecked, reviewIndex: 0 },
       { verifier: "visual", reviewIndex: 0, statement: "Figure 4 chart" },
       { verifier: "visual", review_index: 0, positions: null, statement: "Figure 4 chart" },
+      { verifier: "reference", reviewIndex: 0, statement: "See Section 4.2" },
     ]) {
       await expect(
         client.check({

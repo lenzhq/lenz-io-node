@@ -1119,7 +1119,7 @@ export interface Usage extends RawBody, ResponseMeta {
   credits: UsageCredits;
   /**
    * Checks per action, keyed by capability name (`verify`, `assess`, `citation`,
-   * `math`, `visual`, `logic`, `extract`). Keys are the server's own, verbatim —
+   * `math`, `visual`, `logic`, `reference`, `extract`). Keys are the server's own, verbatim —
    * never rewritten by the SDK. New keys appear here without an SDK release.
    */
   costs: Record<string, number>;
@@ -1654,12 +1654,12 @@ export type Confidence = ConfidenceBand;
 export type Depth = "standard" | "low";
 
 /** Which verifier produced a {@link Finding}. */
-export type VerifierKind = "fact" | "citation" | "math" | "visual" | "logic";
+export type VerifierKind = "fact" | "citation" | "math" | "visual" | "logic" | "reference";
 
 /** Lifecycle status of an individual {@link Finding}. */
 export type FindingStatus = "completed" | "failed";
 
-/** Verdict label for `fact`, `math`, `visual`, and `logic` findings. */
+/** Verdict label for `fact`, `math`, `visual`, `logic`, and `reference` findings. */
 export type AccuracyVerdict =
   | "Accurate"
   | "Mostly accurate"
@@ -2285,7 +2285,7 @@ export interface FactFindingDetail extends RawBody {
    * account that owns the check or review on a completed fact finding;
    * `null` or absent otherwise (another account reading a shared review, a
    * failed finding, or a server that predates the field). Never set on
-   * `citation`, `math`, `visual` or `logic` findings.
+   * `citation`, `math`, `visual`, `logic`, or `reference` findings.
    *
    * Same shape as {@link Verification.coverage}: `status` `"covered"` carries
    * a `certificate_id`; `"uncovered"` lists `reasons`.
@@ -2342,7 +2342,7 @@ export interface TriageCounts extends RawBody {
   not_checked: number;
 }
 
-/** One verification finding produced by running a verifier (`fact`, `citation`, `math`, `visual`, `logic`) on a statement. */
+/** One verification finding produced by running a verifier (`fact`, `citation`, `math`, `visual`, `logic`, `reference`) on a statement. */
 export interface Finding extends RawBody {
   /** 0-based position of this finding in the returned `findings` array. */
   index: number;
@@ -2352,7 +2352,7 @@ export interface Finding extends RawBody {
    * `citation` and `visual`; or the 0-based input item index on standalone
    * `/check`. Pass as `items[].reviewIndex` (or `review_index`) on
    * `check({ reviewId, items })` for checkable verifiers (`fact`, `citation`,
-   * `math`, `logic`; not `visual`). Absent on responses from servers predating
+   * `math`, `logic`; not `visual` or `reference`). Absent on responses from servers predating
    * the field.
    */
   review_index?: number;
@@ -2485,7 +2485,7 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
   /** How long to wait before polling again; `null` once terminal. */
   poll_after_seconds: number | null;
   /**
-   * Unified findings across all verifiers (`fact`, `citation`, `math`, `visual`, `logic`).
+   * Unified findings across all verifiers (`fact`, `citation`, `math`, `visual`, `logic`, `reference`).
    * In `view="full"`, every checked finding in review order; in `view="issues"`, only
    * findings that need attention (`is_issue: true` ordered by severity, followed by failed findings).
    */
@@ -2655,7 +2655,7 @@ export interface ReviewInput {
   max_checks?: number;
   /**
    * Optional subset of verifiers to run (`"fact"`, `"citation"`, `"math"`,
-   * `"visual"`, `"logic"`). Omit to run all five verifiers.
+   * `"visual"`, `"logic"`, `"reference"`). Omit to run all six verifiers.
    */
   verifiers?: VerifierKind[];
   /**
@@ -3019,7 +3019,7 @@ export interface ReviewFileOptions extends RequestOptions {
   max_checks?: number;
   /**
    * Optional subset of verifiers to run (`"fact"`, `"citation"`, `"math"`,
-   * `"visual"`, `"logic"`). Omit to run all five verifiers.
+   * `"visual"`, `"logic"`, `"reference"`). Omit to run all six verifiers.
    */
   verifiers?: VerifierKind[];
   /** How many of the document's claims get an initial assessment (`>= 0`; checks all when omitted). */
@@ -3119,7 +3119,7 @@ export type CheckItemInput =
   | string
   | Exclude<UncheckedItem, { verifier: "visual" }>
   | {
-      /** Only checkable `UncheckedItem` rows carry `verifier` (`"visual"` items are rejected). */
+      /** Only checkable `UncheckedItem` rows carry `verifier` (`"visual"` and `"reference"` items are rejected). */
       verifier?: never;
       /** Statement text to check (optional when `reviewId` and `reviewIndex` / `review_index` are set). */
       statement?: string;
@@ -3151,7 +3151,7 @@ export type CheckItemInput =
 
 /** Options for `client.check(options)` (`POST /api/v1/check`). */
 export interface CheckOptions extends RequestOptions {
-  /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, or `"logic"`; `"visual"` is part of {@link VerifierKind} for `reviewFile` findings and is rejected on standalone `/check`). Defaults to `"fact"`. */
+  /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, or `"logic"`; `"visual"` and `"reference"` are part of {@link VerifierKind} for review findings and are rejected on standalone `/check`). Defaults to `"fact"`. */
   verifier?: VerifierKind;
   /**
    * Optional `review_id` of an existing `/review` owned by the caller.
