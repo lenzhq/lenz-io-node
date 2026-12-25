@@ -9,9 +9,6 @@
  * citations included. Fact and citation checks cost 1 check per item checked; `math`,
  * `visual` (on `reviewFile`), `logic`, and `reference` cost 0 checks when clean and 1 check
  * when an issue is surfaced. `review.credits.charged` reports checks spent.
- *
- * `continueReviewAndWait` then checks anything the review left open, without
- * resubmitting the draft.
  */
 
 import { Lenz, ReviewFailedError, ReviewTimeoutError, isFlagged } from "lenz-io";
@@ -59,17 +56,6 @@ async function main(): Promise<void> {
     }
 
     console.log(`Checks charged: ${review.credits.charged}`);
-
-    // Check what the review left open: unchecked items, plus any verifier whose
-    // discovery did not finish. `maxChecks` caps this run on its own.
-    if (review.unchecked?.length || review.pending_verifiers?.length) {
-      const continued = await client.continueReviewAndWait(review.review_id, { maxChecks: 10 });
-      const run = continued.continuation;
-      console.log(
-        `Continuation ${run?.status ?? "not needed"}: ${run?.progress.completed ?? 0} item(s) completed, ${continued.unchecked?.length ?? 0} still unchecked`,
-      );
-      console.log(`Checks charged by the continuation: ${run?.credits.charged ?? 0}`);
-    }
   } catch (exc) {
     if (exc instanceof ReviewTimeoutError) {
       // Still running on the server: read it later, never resubmit it.
