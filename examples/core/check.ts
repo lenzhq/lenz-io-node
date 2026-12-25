@@ -1,6 +1,5 @@
 /**
- * Extract factual statements and check them with `/check`, then continue a
- * `/review` to check the items it left open.
+ * Extract factual statements and check them with `/check`.
  *
  *   export LENZ_API_KEY=lenz_...
  *   npx tsx examples/core/check.ts
@@ -22,19 +21,13 @@ Acme Corp reported Q3 2025 revenue of $420 million, according to internal notes.
 Voyager 1 was launched by NASA in 1977 and has entered interstellar space.
 `;
 
-const DRAFT = `
-The EU AI Act entered into force on 1 August 2024. General-purpose AI rules
-applied from 2 August 2025. Fines for prohibited practices reach up to 7% of
-global annual turnover. Voyager 1 launched in 1977.
-`;
-
 async function main(): Promise<void> {
   const client = new Lenz();
 
   try {
-    // 1. Extract factual statements, then fact-check them with disambiguation
-    //    context (up to 1,000 chars; identifies scope/entities, never treated
-    //    as evidence) and excluded domains (up to 20 URLs, DOIs, or domains).
+    // Extract factual statements, then fact-check them with disambiguation
+    // context (up to 1,000 chars; identifies scope/entities, never treated
+    // as evidence) and excluded domains (up to 20 URLs, DOIs, or domains).
     const extracted = await client.extract({ text: PASSAGE, locate: true });
     const statements = extracted.statements ?? [];
     console.log(`Extracted ${statements.length} statement(s).`);
@@ -69,28 +62,6 @@ async function main(): Promise<void> {
         }
       }
       console.log(`Checks charged: ${checked.credits.charged}\n`);
-    }
-
-    // 2. Review a draft with a tight `maxChecks` budget, then continue it on
-    //    the remaining `review.unchecked` items. A continuation keeps the
-    //    review's language and sources, and new findings join the review.
-    //    Omit `itemIds` to run everything left.
-    const review = await client.reviewAndWait({ text: DRAFT, maxChecks: 2 });
-    const remaining = review.unchecked ?? [];
-    console.log(
-      `Review ${review.review_id} checked ${review.findings.length} item(s); ${remaining.length} unchecked.`,
-    );
-
-    const itemIds = remaining
-      .filter((item) => item.verifier === "fact")
-      .flatMap((item) => (item.item_id ? [item.item_id] : []))
-      .slice(0, 200);
-    if (itemIds.length > 0) {
-      const continued = await client.continueReviewAndWait(review.review_id, { itemIds });
-      const run = continued.continuation;
-      console.log(
-        `Continuation ${run?.status ?? "not needed"}: ${run?.progress.completed ?? 0} more item(s) checked.`,
-      );
     }
   } catch (exc) {
     if (exc instanceof CheckTimeoutError) {

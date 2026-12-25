@@ -3,7 +3,6 @@
 Official Node SDK for the [Lenz Accuracy Verification API](https://lenz.io/developers) — check the facts, figures, and citations in your work so you can sign off or publish with confidence.
 
 - `review` (`reviewFile`) — review a whole document (plain text, public URL, `.docx`, `.pdf`, `.png`, `.jpg`, `.webp`, `.mp3`, `.m4a`, `.wav`, `.ogg`, `.webm`) in one async call across six verifiers (`fact`, `citation`, `math`, `visual`, `logic`, `reference`), returning unified `findings[]`, `stats`, `warnings`, `unchecked[]`, and `suggestion` (`rewrite` and `edits`).
-- `continueReview` (`continueReviewAndWait`) — check what a finished review left open (`unchecked[]` items, unbilled failed findings, and verifiers in `pending_verifiers`) without resubmitting the document.
 - `extract` (`extractFile`) — pull checkable factual statements (`statements[].statement`, `statements[].positions`) out of text, a public URL (web page, Google Doc, direct PDF URL, YouTube video, direct image or audio), or an uploaded file, optionally narrowed with `focus`. Costs 1 check per uncached call returning at least one statement (0 checks when nothing is found or served from cache; 1,000 calls/account/day cap).
 - `check` — run `fact` or `citation` on 1 to 20 statements and get back `findings[]` (for the other verifiers, use `review` / `reviewFile` with `verifiers`). Fact checking is adaptive (no `depth` parameter): returns `200` when settled at once, or `202` queued when a fuller four-stage investigation runs at no extra check cost (`checkAndWait` polls to completion).
 
@@ -172,41 +171,10 @@ default); the review keeps running, so read it later with
 `{ review_id }`, and `client.getReview(reviewId, { triage: ["fix", "review"] })` returns
 the review filtered to the requested triage buckets.
 
-**Continuing a review.** `continueReviewAndWait` checks what a finished review left open, without resubmitting the document. With no options it runs every eligible item and resumes discovery for any verifier in `pending_verifiers`:
+**Continuing a review.** `continueReviewAndWait` checks what a finished review left open, without resubmitting the document. With no options it runs every eligible item; narrow it with `itemIds` or `verifiers` (one or the other, not both), and cap it with `maxChecks`. To submit without waiting, call `continueReview`, which returns `ReviewContinueAccepted` when a run is queued (HTTP `202`) or `ReviewFull` when nothing eligible remains (HTTP `200`, 0 checks).
 
 ```ts
 const continued = await client.continueReviewAndWait(review.review_id);
-console.log(continued.continuation?.status); // completed | failed | cancelled
-console.log(continued.findings.length, "findings on the review");
-```
-
-To run part of what is left, pass `itemIds` or `verifiers` (one or the other, not both). `maxChecks` caps the run:
-
-```ts
-const itemIds = (review.unchecked ?? [])
-  .filter((u) => u.verifier === "fact")
-  .flatMap((u) => (u.item_id ? [u.item_id] : []))
-  .slice(0, 200);
-if (itemIds.length > 0) {
-  await client.continueReviewAndWait(review.review_id, { itemIds, maxChecks: 10 });
-}
-```
-
-- **`itemIds`** takes up to 200 `itm_...` values from `review.unchecked`, or from failed `review.findings` that were not charged.
-- **Results** join the parent review's `findings`. A continuation that ends `failed` or `cancelled` is returned, not thrown: read `continuation.status` and `continuation.failure`.
-- **Settings** come from the original review: webhook URL, visibility, language, supplied sources, and source exclusions.
-- **Errors:** only one continuation can be active per review; a second throws a 409 `review_running`. Once the original content has expired, the call throws `LenzGoneError` (410 `content_expired`).
-
-Without waiting, `continueReview` returns the full review when nothing eligible remains (HTTP `200`, 0 checks charged), or a receipt when a run starts (HTTP `202`). Poll that run by its `run_id`:
-
-```ts
-const res = await client.continueReview(review.review_id, { verifiers: ["math", "logic"] });
-if ("findings" in res) {
-  console.log("Nothing left to check:", res.result);
-} else {
-  const current = await client.getReview(res.review_id, { runId: res.continuation.run_id });
-  console.log(current.continuation?.status, current.continuation?.progress.remaining);
-}
 ```
 
 **Listing reviews.** List your reviews, newest first, paginated or across all pages:
