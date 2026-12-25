@@ -1567,10 +1567,15 @@ describe("server-side triage, run result, and getReview triage filter", () => {
   });
 });
 
-describe("Finding.review_index and UncheckedItem visual verifier", () => {
-  it("types Finding.review_index as optional number and widens UncheckedItem.verifier to include visual", () => {
+describe("Finding.review_index and UncheckedItem six verifiers", () => {
+  it("types Finding.item_id / review_index and widens UncheckedItem.verifier to all six verifiers", () => {
+    expectTypeOf<Finding["item_id"]>().toEqualTypeOf<string | null | undefined>();
     expectTypeOf<Finding["review_index"]>().toEqualTypeOf<number | undefined>();
-    expectTypeOf<UncheckedItem["verifier"]>().toEqualTypeOf<"fact" | "citation" | "visual">();
+    expectTypeOf<UncheckedItem["item_id"]>().toEqualTypeOf<string | null | undefined>();
+    expectTypeOf<UncheckedItem["index"]>().toEqualTypeOf<number | null | undefined>();
+    expectTypeOf<UncheckedItem["verifier"]>().toEqualTypeOf<
+      "fact" | "citation" | "math" | "visual" | "logic" | "reference"
+    >();
 
     const withReviewIndex: Finding = { ...SAMPLE_FACT_FINDING, review_index: 5 };
     const withoutReviewIndex: Finding = { ...SAMPLE_FACT_FINDING };
@@ -1591,7 +1596,10 @@ describe("Finding.review_index and UncheckedItem visual verifier", () => {
       },
       visualUnchecked,
     ];
-    const checkableItems: CheckItemInput[] = mixedUnchecked.filter((u) => u.verifier === "fact");
+    const checkableItems: CheckItemInput[] = mixedUnchecked.filter(
+      (u): u is Extract<UncheckedItem, { verifier: "fact" }> & { index: number } =>
+        u.verifier === "fact" && typeof u.index === "number",
+    );
 
     // Compile-time guard: visual UncheckedItem and unfiltered UncheckedItem are not assignable to CheckItemInput.
     // @ts-expect-error visual UncheckedItem is excluded from CheckItemInput

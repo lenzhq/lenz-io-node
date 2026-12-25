@@ -1,10 +1,10 @@
 /**
  * Receive Lenz webhook events in an Express app.
  *
- * Lenz POSTs HMAC-signed payloads to your `webhook_url` when a review, a check,
- * a verification, or a warranty timestamp completes. This handler verifies the
- * signature, parses the payload into a typed event, and dispatches per event
- * type.
+ * Lenz POSTs HMAC-signed payloads to your `webhook_url` when a review, a review
+ * continuation, a check, a verification, or a warranty timestamp completes. This
+ * handler verifies the signature, parses the payload into a typed event, and
+ * dispatches per event type.
  *
  *   npm install express
  *   export LENZ_WEBHOOK_SECRET=whsec_...
@@ -12,7 +12,7 @@
  *
  * Point your API key's default webhook URL at https://<your-host>/lenz-webhook
  * on /api-credentials, or pass `webhookUrl` on individual `review()`, `check()`,
- * or `verify()` calls.
+ * or `verify()` calls. A continuation reports to its original review's URL.
  */
 
 import express from "express";
@@ -51,6 +51,17 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
     const flagged = (event.review.findings ?? []).filter(isFlagged).length;
     console.log(
       `Review ${event.reviewId} ${event.review.status} (${event.review.result}): ${flagged} flagged finding(s) (event ${event.eventId})`,
+    );
+  } else if (
+    isEvent(event, "review.continuation.completed") ||
+    isEvent(event, "review.continuation.failed") ||
+    isEvent(event, "review.continuation.cancelled")
+  ) {
+    // `event.review` is the full review, findings from before the continuation
+    // included. `event.continuation` covers this run only.
+    const { status, progress, failure } = event.continuation;
+    console.log(
+      `Continuation ${event.runId} of review ${event.reviewId} ${status}: ${progress.completed} of ${progress.total} item(s) completed${failure ? ` (${failure.code})` : ""} (event ${event.eventId})`,
     );
   } else if (
     isEvent(event, "check.completed") ||

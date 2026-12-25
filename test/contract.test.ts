@@ -238,6 +238,8 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
     "more_claims",
     "more_claim_locations",
     "more_citations",
+    "continuation",
+    "pending_verifiers",
     "failure",
     "claims",
     "citations",
@@ -267,7 +269,23 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
     "more_claims",
     "more_claim_locations",
     "more_citations",
+    "continuation",
+    "pending_verifiers",
     "failure",
+  ]),
+  ReviewContinuation: new Set(["run_id", "status", "progress", "credits", "failure"]),
+  ReviewContinuationProgress: new Set(["total", "completed", "failed", "remaining"]),
+  ReviewContinueAccepted: new Set(["review_id", "continuation", "poll_after_seconds"]),
+  ReviewContinuationWebhookPayload: new Set([
+    "event",
+    "event_id",
+    "review_id",
+    "run_id",
+    "status",
+    "continuation",
+    "review",
+    "attempt",
+    "delivered_at",
   ]),
   RunProgress: new Set(["message", "completed", "total"]),
   Stats: new Set(["checked", "issues", "failed", "unchecked", "sources", "domains"]),
@@ -285,7 +303,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
     "credits",
     "failure",
   ]),
-  UncheckedItem: new Set(["verifier", "index", "statement", "citation", "positions"]),
+  UncheckedItem: new Set(["item_id", "verifier", "index", "statement", "citation", "positions"]),
   EscalationPolicy: new Set([
     "verdicts",
     "confidence",
@@ -493,6 +511,7 @@ const KEYSETS: Record<string, ReadonlySet<string>> = {
     "delivered_at",
   ]),
   Finding: new Set([
+    "item_id",
     "index",
     "review_index",
     "verifier",
@@ -569,12 +588,25 @@ const REVIEW_ENVELOPE_NESTED: Record<string, string | null> = {
   unchecked: "UncheckedItem",
   more_claim_locations: "ClaimLocation",
   more_citations: "ReviewMoreCitation",
+  continuation: "ReviewContinuation",
   failure: "ReviewFailureBlock",
 };
 
 const NESTED: Record<string, Record<string, string | null>> = {
   ReviewFull: { ...REVIEW_ENVELOPE_NESTED, claims: "ReviewClaim", citations: "ReviewCitation" },
   ReviewIssues: REVIEW_ENVELOPE_NESTED,
+  ReviewContinuation: {
+    progress: "ReviewContinuationProgress",
+    credits: "ReviewCredits",
+    failure: "ReviewFailureBlock",
+  },
+  ReviewContinueAccepted: {
+    continuation: "ReviewContinuation",
+  },
+  ReviewContinuationWebhookPayload: {
+    continuation: "ReviewContinuation",
+    review: "ReviewFull",
+  },
   ReviewListItem: {
     policy: "EscalationPolicy",
     summary: "ReviewSummary",

@@ -584,6 +584,8 @@ export class LenzAbortError extends Error {
   batchId?: string;
   /** The review the call was waiting on. */
   reviewId?: string;
+  /** The review continuation run the call was waiting on. */
+  runId?: string;
   /** The citation check the call was waiting on. */
   citecheckId?: string;
   /** The check the call was waiting on. */
@@ -604,16 +606,28 @@ export class LenzAbortError extends Error {
  */
 export class ReviewTimeoutError extends LenzTimeoutError {
   reviewId: string;
+  /** Continuation run identifier when thrown by `continueReviewAndWait`; `undefined` for parent review waits. */
+  runId?: string;
   partial: ReviewFull | null;
 
-  constructor(reviewId: string, partial: ReviewFull | null, timeoutMs: number) {
-    super({
-      message: `Review ${reviewId} did not finish within ${timeoutMs}ms`,
-      cause: "The review is still running server-side.",
-      fix: `Read it later with client.getReview('${reviewId}'), or wait on the review.completed webhook.`,
-      docUrl: `${DOCS_BASE}/quickstart`,
-    });
+  constructor(reviewId: string, partial: ReviewFull | null, timeoutMs: number, runId?: string) {
+    super(
+      runId
+        ? {
+            message: `Review continuation ${runId} on ${reviewId} did not finish within ${timeoutMs}ms`,
+            cause: "The continuation is still running server-side.",
+            fix: `Read it later with client.getReview('${reviewId}', { runId: '${runId}' }), or wait on the review.continuation.completed webhook.`,
+            docUrl: `${DOCS_BASE}/quickstart`,
+          }
+        : {
+            message: `Review ${reviewId} did not finish within ${timeoutMs}ms`,
+            cause: "The review is still running server-side.",
+            fix: `Read it later with client.getReview('${reviewId}'), or wait on the review.completed webhook.`,
+            docUrl: `${DOCS_BASE}/quickstart`,
+          },
+    );
     this.reviewId = reviewId;
+    if (runId !== undefined) this.runId = runId;
     this.partial = partial;
   }
 }
@@ -849,6 +863,8 @@ const GONE_410: StatusEntry = {
 };
 const GONE_FIX =
   "Its account's retention period removed it. A certificate issued for it is still available.";
+const CONTENT_EXPIRED_FIX =
+  "The original review content has expired and can no longer be continued. Submit a new review instead.";
 
 /** `POST /verify/{task_id}/cancel` on a review's verification: retrying cannot succeed. */
 const USE_REVIEW_CANCEL_FIX =
@@ -977,7 +993,10 @@ export function mapResponseToError(
     entry = VERIFICATION_409_CODES[codeForClass]!;
   } else if (
     statusCode === 410 &&
-    (codeForClass === "purged" || codeForClass === "gone" || codeForClass === "review_expired")
+    (codeForClass === "purged" ||
+      codeForClass === "gone" ||
+      codeForClass === "review_expired" ||
+      codeForClass === "content_expired")
   ) {
     entry = GONE_410;
   } else if (statusCode === 503 && UPSTREAM_503_CODES.includes(codeForClass)) {
@@ -1068,7 +1087,8 @@ export function mapResponseToError(
 
   if (err instanceof LenzGoneError) {
     // Retrying does not bring it back; the generic hint says to.
-    err.fix = GONE_FIX;
+    err.fix =
+      optString(parsed["hint"]) || (code === "content_expired" ? CONTENT_EXPIRED_FIX : GONE_FIX);
     const purgedAt = parsed["purged_at"];
     err.purgedAt = typeof purgedAt === "string" && purgedAt ? purgedAt : null;
   }

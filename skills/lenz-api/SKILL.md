@@ -12,21 +12,21 @@ Lenz checks the facts, figures, and citations in your work so you can sign off o
 
 `/review` runs the whole document check in one call; `/extract` and `/check` expose its composable parts so custom pipelines can filter, route, or batch individual verifiers.
 
-| Endpoint                                                          | SDK methods                                                                                                                                                | Returns                                                                                                        |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| **Review** (`POST /api/v1/review`, `POST /api/v1/review/file`)    | `review`, `reviewAndWait`, `reviewFile`, `reviewFileAndWait`, `getReview`, `listReviews`, `listAllReviews`, `cancelReview`, `deleteReview`, `exportReview` | `findings[]`, `unchecked[]`, `outcome` (`clean \| issues_found \| incomplete \| unchecked`), `credits.charged` |
-| **Extract** (`POST /api/v1/extract`, `POST /api/v1/extract/file`) | `extract`, `extractFile`                                                                                                                                   | `statements[]` (`{ statement, positions }`), `status` (`ready \| not_a_claim \| no_match`), `language`         |
-| **Check** (`POST /api/v1/check`, `GET /api/v1/checks/{check_id}`) | `check`, `checkAndWait`, `getCheck`, `cancelCheck`                                                                                                         | `findings[]`, `outcome`, `credits.charged`                                                                     |
+| Endpoint                                                                                                    | SDK methods                                                                                                                                                                                           | Returns                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| **Review** (`POST /api/v1/review`, `POST /api/v1/review/file`, `POST /api/v1/reviews/{review_id}/continue`) | `review`, `reviewAndWait`, `reviewFile`, `reviewFileAndWait`, `continueReview`, `continueReviewAndWait`, `getReview`, `listReviews`, `listAllReviews`, `cancelReview`, `deleteReview`, `exportReview` | `findings[]`, `unchecked[]`, `outcome` (`clean \| issues_found \| incomplete \| unchecked`), `credits.charged` |
+| **Extract** (`POST /api/v1/extract`, `POST /api/v1/extract/file`)                                           | `extract`, `extractFile`                                                                                                                                                                              | `statements[]` (`{ statement, positions }`), `status` (`ready \| not_a_claim \| no_match`), `language`         |
+| **Check** (`POST /api/v1/check`, `GET /api/v1/checks/{check_id}`)                                           | `check`, `checkAndWait`, `getCheck`, `cancelCheck`                                                                                                                                                    | `findings[]`, `outcome`, `credits.charged`                                                                     |
 
 ## Six Verifiers
 
-Both `/review` and `/check` emit the same unified `Finding` shape (`verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `failure`):
+Both `/review` and `/check` emit the same unified `Finding` shape (`item_id`, `verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `failure`):
 
 - **`fact`** — Verifies factual assertions against primary and authoritative sources (or caller-supplied `suppliedSources`). When a statement warrants a fuller investigation, Lenz runs a four-stage multi-model pipeline (`Framing → Research → Panel Review → Conclusion`, with three independent reviewers) at 0 extra checks. Verdicts: `Accurate`, `Mostly accurate`, `Mixed`, `Mostly inaccurate`, `Inaccurate`, `No Public Record`. Carries `finding.fact` (`{ sources: [{ title, url }], url, coverage? }`, where `coverage` is owner-only warranty status on completed fact findings and `null` or absent otherwise).
 - **`citation`** — Checks URLs (`url`), DOIs (`doi`), and legal authorities (`cite` — statutes, regulations, EU acts, cases) against the cited source and bibliographic registries. Verdicts: `Supported`, `Partly supported`, `Contradicted`, `Unsupported`, `Not checked`. Carries `finding.citation` (`cited`, `source`, `reason`, `snippet`, `missing_quote`, `registry`, `hint`).
-- **`math`** — Checks table sums, percentages, rates, and cross-section figures against the document itself. Clean checks pass silently (0 checks); only surfaced issues emit a finding.
+- **`math`** — Checks table sums, percentages, rates, and cross-section figures against the document itself. Run it with `review` (`verifiers: ["math"]` for this verifier alone); deprecated on `/check`. Clean checks pass silently (0 checks); only surfaced issues emit a finding.
 - **`visual`** — Checks figures, charts, and tables in `.pdf` and `.docx` files uploaded to `reviewFile` / `reviewFileAndWait` (not standalone `/check`). Clean checks pass silently (0 checks); only surfaced issues emit a finding.
-- **`logic`** — Checks closed-book logical consistency across the document. Clean checks pass silently (0 checks); only surfaced issues emit a finding.
+- **`logic`** — Checks closed-book logical consistency across the document. Run it with `review` (`verifiers: ["logic"]` for this verifier alone); deprecated on `/check`. Clean checks pass silently (0 checks); only surfaced issues emit a finding.
 - **`reference`** — Checks internal cross-references within a document inside `review` / `reviewFile` (not standalone `/check`). Clean checks pass silently (0 checks); only surfaced issues emit a finding.
 
 ## Authentication & Installation
@@ -44,7 +44,7 @@ npm install lenz-io
 
 ### 1. Review a Draft or File (`/review`, `/review/file`)
 
-`maxChecks` (`0–100`, default `30`) caps checks across all verifiers, citations included. Set `suggestEdits: true` to receive both standalone rewrites (`suggestion.rewrite`) and character-offset span edits (`suggestion.edits`).
+`maxChecks` (`>= 1`) caps checks across all verifiers, citations included; omit it to check all extracted statements and citations. Set `suggestEdits: true` to receive both standalone rewrites (`suggestion.rewrite`) and character-offset span edits (`suggestion.edits`).
 
 ```ts
 import { Lenz } from "lenz-io";
@@ -86,28 +86,28 @@ const exported = await client.exportReview(review.review_id, { format: "docx" })
 writeFileSync(exported.filename, exported.data);
 ```
 
-### 2. Follow Up on `review.unchecked` (`reviewId` / `reviewIndex`)
+### 2. Continue a Review (`continueReview`, `continueReviewAndWait`)
 
-Statements and citations beyond `maxChecks` are listed in `review.unchecked` (`{ verifier, index, statement, citation, positions }`). Pass them (or `{ reviewIndex: item.index }`) to `checkAndWait` with `reviewId` — `/check` inherits the parent review's `language`, `context`, `excludeSources`, `suppliedSources`, and statement positions, and records completed findings onto the review:
+Items beyond `maxChecks`, or left when a review stopped early, are listed in `review.unchecked` (`{ item_id, verifier, statement, citation, positions }`). `review.pending_verifiers` names verifiers whose discovery did not finish. `continueReviewAndWait` runs both without resubmitting the document, and new results join the review's `findings`:
 
 ```ts
-const factUnchecked = (review.unchecked ?? [])
-  .filter((item) => item.verifier === "fact")
-  .slice(0, 20);
-
-if (factUnchecked.length > 0) {
-  const more = await client.checkAndWait({
-    verifier: "fact",
-    reviewId: review.review_id,
-    items: factUnchecked,
-  });
-  console.log("Checked additional items:", more.findings.length);
+if (review.unchecked?.length || review.pending_verifiers?.length) {
+  const continued = await client.continueReviewAndWait(review.review_id);
+  console.log(continued.continuation?.status, continued.findings.length);
 }
 ```
 
+- `itemIds`: up to 200 `item_id` values from `review.unchecked`, or from failed `review.findings` that were not charged. Cannot be combined with `verifiers`.
+- `verifiers`: a subset of the six verifiers to continue.
+- `maxChecks`: integer `>= 1`; omit to run all eligible items.
+- Settings (webhook URL, visibility, language, supplied sources, source exclusions) come from the original review.
+- `continueReviewAndWait` returns the review even when the continuation ends `failed` or `cancelled`: read `continuation.status`.
+- `continueReview` returns without waiting: the full review when nothing eligible remains (HTTP 200, 0 checks), or `{ review_id, continuation, poll_after_seconds }` (HTTP 202). Poll with `getReview(reviewId, { runId })`; stop only that run with `cancelReview(reviewId, { runId })`.
+- One continuation can be active per review (409 `review_running`). Expired content throws `LenzGoneError` (410 `content_expired`).
+
 ### 3. Extract Statements and Check Them (`/extract` → `/check`)
 
-`/check` accepts 1 to 20 items per call and has no `depth` parameter — it returns HTTP 200 when settled on the initial request or HTTP 202 + poll when a fuller investigation runs (`checkAndWait` handles both).
+`/extract` pulls checkable factual statements for `/check`; to check a whole document across all verifiers, use `/review`. `/check` accepts 1 to 20 items per call and has no `depth` parameter — it returns HTTP 200 when settled on the initial request or HTTP 202 + poll when a fuller investigation runs (`checkAndWait` handles both).
 
 - `context`: up to 1,000 chars of entity/scope disambiguation on `fact` (never treated as evidence), or up to 10,000 chars of surrounding passage/table context on `math` and `logic`. Rejected on `citation`.
 - `excludeSources`: up to 20 URLs, DOIs, or bare domains excluded from search evidence (`fact` only).
@@ -145,7 +145,9 @@ if (statements.length > 0) {
 }
 ```
 
-### 4. Check Citations, Math, or Logic Directly (`/check`)
+### 4. Check Citations Directly (`/check`)
+
+The primary `/check` verifiers are `fact` and `citation`. For `math` or `logic`, call `review` with `verifiers: ["math"]` or `verifiers: ["logic"]`.
 
 ```ts
 const citations = await client.checkAndWait({
@@ -188,6 +190,9 @@ const event = await webhooks.unwrap(request); // WebCrypto; pass raw Request bef
 if (isEvent(event, "review.completed")) {
   const issues = (event.review.findings ?? []).filter((f) => f.is_issue);
   console.log(event.reviewId, issues.length);
+} else if (isEvent(event, "review.continuation.completed")) {
+  // event.review is the full review, findings from before the continuation included.
+  console.log(event.reviewId, event.runId, event.continuation.progress.completed);
 } else if (isEvent(event, "check.completed")) {
   const issues = (event.check.findings ?? []).filter((f) => f.is_issue);
   console.log(event.checkId, issues.length);
@@ -205,7 +210,7 @@ Usage is metered in **checks** (`1 action = 1 check`). On the wire, JSON payload
 
 - **`fact` check**: 1 check per statement checked. Fuller four-stage investigations inside `/review` and `/check` are prepaid (0 extra checks).
 - **`citation` check**: 1 check per citation checked. Unreadable or cached citations cost 0 checks.
-- **`math`, `visual`, `logic`, `reference` checks**: 0 checks when clean; 1 check when an issue is surfaced.
+- **`math`, `visual`, `logic`, `reference` checks in a review**: 0 checks when clean; 1 check when an issue is surfaced.
 - **Standalone `/extract` (`/extract/file`)**: 1 check per call that returns at least 1 statement and is not cached; 0 checks when no statements are found or on a cache hit (1,000 calls/day cap).
 - **Failed items & cache hits**: 0 checks. Verdict caching is strictly per-account (never shared across customers), with a 24h default TTL and 1h for time-sensitive statements.
 
@@ -214,6 +219,7 @@ Usage is metered in **checks** (`1 action = 1 check`). On the wire, JSON payload
 1. **Branch on `finding.is_issue` and `finding.status`**:
    - Completed findings that need attention set `is_issue: true`. Failed items (`status: "failed"`, e.g. `failure.code === "no_checkable_claim"`) cost 0 checks.
    - Do not read deprecated `review.issues`, `review.citation_issues`, `review.claims`, `extracted.claims`, or pass deprecated `maxCitations`, `maxAssessments`, `maxVerifications`, `verdicts`, or `confidence` in new code.
+   - On `check`, do not pass deprecated `reviewId`, `items[].reviewIndex`, or `items[].citation`: use `continueReview`. Read `item_id`, not `review_index` or `unchecked[].index`.
 2. **`"No Public Record"`**:
    - Returned when no public record in the examined evidence settles the statement. It is neither confirmed nor refuted — never treat `"No Public Record"` as `Inaccurate`.
 3. **Languages**:

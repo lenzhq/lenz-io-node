@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import type {
   CancelResult,
+  CancelReviewOptions,
   CertificateListPage,
   CertificateStatus,
   CertificateSummary,
@@ -16,11 +17,25 @@ import type {
   CheckListPage,
   CheckSummary,
   CitecheckCancelled,
+  ContinueReviewAndWaitOptions,
+  ContinueReviewInput,
+  ContinueReviewOptions,
   ExtractFileOptions,
   ListCertificatesInput,
   ListChecksInput,
   ReviewCancelled,
   ReviewCompleted,
+  ReviewContinuation,
+  ReviewContinuationCancelled,
+  ReviewContinuationCompleted,
+  ReviewContinuationEvent,
+  ReviewContinuationEventBase,
+  ReviewContinuationFailed,
+  ReviewContinuationProgress,
+  ReviewContinuationStatus,
+  ReviewContinuationWebhookPayload,
+  ReviewContinueAccepted,
+  ReviewContinueResult,
   ReviewEvent,
   ReviewEventBase,
   ReviewFailed,
@@ -76,6 +91,46 @@ describe("index.browser type re-exports", () => {
   it("names CancelResult", () => {
     const result: CancelResult = { task_id: "t", cancelled: false, status: "completed" };
     expect(result.cancelled).toBe(false);
+  });
+
+  it("names review continuation types and webhook events", () => {
+    const status: ReviewContinuationStatus = "completed";
+    const progress: ReviewContinuationProgress = {
+      total: 4,
+      completed: 4,
+      failed: 0,
+      remaining: 0,
+    };
+    const cont: ReviewContinuation = {
+      run_id: "run_1",
+      status,
+      progress,
+      credits: { charged: 4 },
+      failure: null,
+    };
+    const accepted: ReviewContinueAccepted = {
+      review_id: "rev_1",
+      continuation: cont,
+      poll_after_seconds: 5,
+    };
+    const result: ReviewContinueResult = accepted;
+    const opts: ContinueReviewOptions = { itemIds: ["itm_1"], maxChecks: 5 };
+    const input: ContinueReviewInput = opts;
+    const waitOpts: ContinueReviewAndWaitOptions = { ...input, timeoutMs: 60_000 };
+    const cancelOpts: CancelReviewOptions = { runId: "run_1" };
+    const names: Array<
+      | ReviewContinuationCompleted["event"]
+      | ReviewContinuationFailed["event"]
+      | ReviewContinuationCancelled["event"]
+      | ReviewContinuationEvent["event"]
+      | ReviewContinuationEventBase["event"]
+      | ReviewContinuationWebhookPayload["event"]
+    > = [
+      "review.continuation.completed",
+      "review.continuation.failed",
+      "review.continuation.cancelled",
+    ];
+    expect([result.review_id, waitOpts.timeoutMs, cancelOpts.runId, names.length]).toHaveLength(4);
   });
 
   it("names VerifyBatchItem", () => {
