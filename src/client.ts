@@ -85,9 +85,12 @@ import type {
   AssessResponse,
   BatchAccepted,
   CancelResult,
+  CancelReviewOptions,
   BatchItemResult,
   Certificate,
   CertificateListPage,
+  ContinueReviewAndWaitOptions,
+  ContinueReviewOptions,
   ExtractFileOptions,
   ExtractInput,
   ExtractedClaims,
@@ -110,6 +113,9 @@ import type {
   ListChecksInput,
   RequestOptions,
   ReviewAndWaitOptions,
+  ReviewContinuation,
+  ReviewContinueAccepted,
+  ReviewContinueResult,
   ReviewFull,
   ReviewInput,
   ReviewIssues,
@@ -227,6 +233,7 @@ import {
   CANCELLED_SENTENCE,
   normalizeTaskStatus,
   normalizeUsage,
+  normalizeReviewContinuation,
   normalizeVerification,
   normalizeVerificationList,
 } from "./compat.js";
@@ -690,7 +697,7 @@ function checkOptions(options: unknown, where: string, kind: CallKind): RequestO
     if (kind === "request") {
       throw argumentError(
         `${where}: cancelOnAbort is an option of one wait (wait, verifyAndWait, ` +
-          "verifyBatchAndWait, reviewAndWait, reviewFileAndWait, waitForReview, citecheckAndWait); pass it to the call.",
+          "verifyBatchAndWait, reviewAndWait, reviewFileAndWait, continueReviewAndWait, waitForReview, citecheckAndWait, checkAndWait); pass it to the call.",
         "invalid_option",
         "cancelOnAbort",
       );
@@ -804,7 +811,10 @@ async function raceAbort<T>(
 }
 
 type AbortContext = Partial<
-  Pick<LenzAbortError, "taskId" | "taskIds" | "batchId" | "reviewId" | "citecheckId" | "checkId">
+  Pick<
+    LenzAbortError,
+    "taskId" | "taskIds" | "batchId" | "reviewId" | "runId" | "citecheckId" | "checkId"
+  >
 >;
 
 /** Runs `run`, adding what the call knows to a `LenzAbortError` it throws. */
@@ -1268,6 +1278,31 @@ function isReviewBody(body: unknown, reviewId: string): body is ReviewFull {
     REVIEW_STATUSES.includes(b["status"]) &&
     hasReviewLists(b)
   );
+}
+
+/** The statuses a review continuation run can hold. */
+const CONTINUATION_STATUSES: readonly string[] = [
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+];
+
+function isContinuationBlock(v: unknown, expectedRunId?: string): v is ReviewContinuation {
+  if (!isPlainObject(v)) return false;
+  const runId = v["run_id"];
+  const status = v["status"];
+  if (typeof runId !== "string" || runId === "") return false;
+  if (expectedRunId !== undefined && runId !== expectedRunId) return false;
+  if (typeof status !== "string" || !CONTINUATION_STATUSES.includes(status)) return false;
+  if (!isPlainObject(v["progress"]) || !isPlainObject(v["credits"])) return false;
+  return true;
+}
+
+function isContinueAcceptedBody(body: unknown, reviewId: string): body is ReviewContinueAccepted {
+  if (!isPlainObject(body)) return false;
+  return body["review_id"] === reviewId && isContinuationBlock(body["continuation"]);
 }
 
 /** The statuses that end a review or a citation check. */
@@ -2457,6 +2492,101 @@ const MAX_CHECKS_ALIASES: Readonly<Record<string, string>> = {
   maxChecks: "max_checks",
 };
 
+const RUN_ID_ALIASES: Readonly<Record<string, string>> = {
+  runId: "run_id",
+};
+
+const CONTINUE_ITEM_IDS_ALIASES: Readonly<Record<string, string>> = {
+  itemIds: "item_ids",
+};
+
+const IDEMPOTENCY_KEY_ALIASES: Readonly<Record<string, string>> = {
+  idempotencyKey: "idempotency_key",
+};
+
+function resolveRunId(input: Record<string, unknown>, where: string): string | undefined {
+  checkAliases(input, RUN_ID_ALIASES, where, undefinedIsAbsent, "runId");
+  const raw = input["run_id"] !== undefined ? input["run_id"] : input["runId"];
+  return checkOptionalNonEmptyString(raw, "runId", where);
+}
+
+function resolveContinueItemIds(
+  input: Record<string, unknown>,
+  where: string,
+): string[] | undefined {
+  checkAliases(input, CONTINUE_ITEM_IDS_ALIASES, where, undefinedIsAbsent, "itemIds");
+  const raw = input["item_ids"] !== undefined ? input["item_ids"] : input["itemIds"];
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw argumentError(
+      `${where}: itemIds must be a non-empty array of item_id strings.`,
+      "invalid_argument",
+      "itemIds",
+    );
+  }
+  if (raw.length > 200) {
+    throw argumentError(
+      `${where}: itemIds accepts at most 200 items (got ${raw.length}).`,
+      "invalid_argument",
+      "itemIds",
+    );
+  }
+  const out: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (typeof item !== "string" || !item.trim()) {
+      throw argumentError(
+        `${where}: itemIds[${i}] must be a non-empty string (got ${shown(item)}).`,
+        "invalid_argument",
+        `itemIds[${i}]`,
+      );
+    }
+    out.push(item.trim());
+  }
+  return out;
+}
+
+function resolveContinueMaxChecks(
+  input: Record<string, unknown>,
+  where: string,
+): number | undefined {
+  checkAliases(input, MAX_CHECKS_ALIASES, where, undefinedIsAbsent, "maxChecks");
+  const value = input["max_checks"] !== undefined ? input["max_checks"] : input["maxChecks"];
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    throw argumentError(
+      `${where}: maxChecks must be an integer >= 1.`,
+      "invalid_argument",
+      "maxChecks",
+    );
+  }
+  return value;
+}
+
+function continueReviewBody(
+  options: ContinueReviewOptions | undefined,
+  where: string,
+): Record<string, unknown> {
+  if (!options) return {};
+  const rec = options as unknown as Record<string, unknown>;
+  checkAliases(rec, IDEMPOTENCY_KEY_ALIASES, where, undefinedIsAbsent, "idempotencyKey");
+  const itemIds = resolveContinueItemIds(rec, where);
+  const verifiers = resolveVerifiers(rec, where);
+  if (itemIds !== undefined && verifiers !== undefined) {
+    throw argumentError(
+      `${where}: cannot combine itemIds and verifiers.`,
+      "conflicting_input",
+      "itemIds",
+    );
+  }
+  const maxChecks = resolveContinueMaxChecks(rec, where);
+  const body: Record<string, unknown> = {};
+  if (itemIds !== undefined) body.item_ids = itemIds;
+  if (verifiers !== undefined) body.verifiers = verifiers;
+  if (maxChecks !== undefined) body.max_checks = maxChecks;
+  return body;
+}
+
 function resolveMaxChecks(input: Record<string, unknown>, where: string): number | undefined {
   checkAliases(input, MAX_CHECKS_ALIASES, where, undefinedIsAbsent, "maxChecks");
   const value = input["max_checks"] !== undefined ? input["max_checks"] : input["maxChecks"];
@@ -3019,6 +3149,20 @@ function checkBody(input: CheckOptions): Record<string, unknown> {
         `items[${i}]`,
       );
     }
+    if (
+      typeof fields["verifier"] === "string" &&
+      fields["review_index"] === undefined &&
+      fields["reviewIndex"] === undefined &&
+      (fields["verifier"] === "math" ||
+        fields["verifier"] === "logic" ||
+        typeof fields["index"] !== "number")
+    ) {
+      throw argumentError(
+        `check(): items[${i}] is an UncheckedItem without a checkable numeric index (verifier "${fields["verifier"]}"). Use client.continueReview(reviewId, { itemIds }) instead.`,
+        "invalid_argument",
+        `items[${i}]`,
+      );
+    }
     const isUncheckedItem =
       (fields["verifier"] === "fact" || fields["verifier"] === "citation") &&
       typeof fields["index"] === "number" &&
@@ -3469,8 +3613,8 @@ export class Lenz {
   }
 
   /**
-   * Pull checkable statements (`statements[]`) out of any text, or out of a public web page,
-   * Google Doc, direct PDF URL (.pdf and arxiv.org/pdf/<id>), YouTube video, direct image (.png, .jpg, .webp), or direct audio (.mp3, .m4a, .wav, .ogg, .webm) given its URL. Sync; costs 1 check per uncached call returning at least one statement (0 checks when nothing is found or served from cache), capped at 1,000 calls/account/day (shared across your API keys).
+   * Pull checkable factual statements (`statements[]`) for `check` out of any text, or out of a public web page,
+   * Google Doc, direct PDF URL (.pdf and arxiv.org/pdf/<id>), YouTube video, direct image (.png, .jpg, .webp), or direct audio (.mp3, .m4a, .wav, .ogg, .webm) given its URL. To check a whole document across all verifiers, use {@link Lenz.review}. Sync; costs 1 check per uncached call returning at least one statement (0 checks when nothing is found or served from cache), capped at 1,000 calls/account/day (shared across your API keys).
    *
    * Pass `context` (1 to 1,500 characters after trimming) to give brief
    * surrounding text for disambiguation only (resolving pronouns, omitted
@@ -3540,8 +3684,8 @@ export class Lenz {
   }
 
   /**
-   * Pull checkable statements (`statements[]`) out of a Word (.docx), PDF (.pdf),
-   * image (.png, .jpg, .webp), or audio (.mp3, .m4a, .wav, .ogg, .webm) file (up to 10 MB). Sync; costs 1 check per uncached call returning at least one statement (0 checks when nothing is found or served from cache), capped at 1,000 calls/account/day (20 file uploads/hour).
+   * Pull checkable factual statements (`statements[]`) for `check` out of a Word (.docx), PDF (.pdf),
+   * image (.png, .jpg, .webp), or audio (.mp3, .m4a, .wav, .ogg, .webm) file (up to 10 MB). To check a whole document across all verifiers, use {@link Lenz.reviewFile}. Sync; costs 1 check per uncached call returning at least one statement (0 checks when nothing is found or served from cache), capped at 1,000 calls/account/day (20 file uploads/hour).
    *
    * Pass `focus` to narrow the result to the statements you care about, e.g.
    * `"market size and competitors"`. A focus can only SELECT from the statements
@@ -3998,23 +4142,36 @@ export class Lenz {
   }
 
   /**
-   * Read a review. `{ view: "issues" }` returns the envelope without
-   * `claims[]`: the issues, the failures and the summary.
+   * Read a review. `{ triage: ["fix", "review"] }` filters `findings[]` to the
+   * given buckets. `{ runId }` selects which continuation run
+   * `review.continuation` reports; omit it for the active or most recent one.
+   * `{ view: "issues" }` (deprecated: use `triage`) returns the envelope
+   * without `claims[]`: the issues, the failures and the summary.
    *
    * Throws {@link LenzGoneError} (HTTP 410) when the review was purged.
    */
   getReview(reviewId: string): Promise<Result<ReviewFull>>;
   getReview(
     reviewId: string,
-    opts: { view: "issues"; triage?: undefined } & RequestOptions,
+    opts: { view: "issues"; triage?: undefined; runId?: string; run_id?: string } & RequestOptions,
   ): Promise<Result<ReviewIssues>>;
   getReview(
     reviewId: string,
-    opts: { view: "full"; triage?: readonly FindingTriage[] } & RequestOptions,
+    opts: {
+      view: "full";
+      triage?: readonly FindingTriage[];
+      runId?: string;
+      run_id?: string;
+    } & RequestOptions,
   ): Promise<Result<ReviewFull>>;
   getReview(
     reviewId: string,
-    opts: { view?: undefined; triage?: readonly FindingTriage[] } & RequestOptions,
+    opts: {
+      view?: undefined;
+      triage?: readonly FindingTriage[];
+      runId?: string;
+      run_id?: string;
+    } & RequestOptions,
   ): Promise<Result<ReviewFull>>;
   getReview(
     reviewId: string,
@@ -4696,9 +4853,11 @@ export class Lenz {
       }
       if (triageList.length === 0) triageList = undefined;
     }
+    const runId = resolveRunId(opts as unknown as Record<string, unknown>, "getReview()");
     const query: SendOptions["query"] = {};
     if (opts.view && opts.view !== "full") query["view"] = opts.view;
     if (triageList) query["triage"] = triageList;
+    if (runId !== undefined) query["run_id"] = runId;
     const body = await this.request<ReviewFull | ReviewIssues>({
       method: "GET",
       path: `/reviews/${id}`,
@@ -4709,20 +4868,230 @@ export class Lenz {
   }
 
   /**
+   * Check what a finished review left open, without resubmitting the document
+   * (`POST /reviews/{review_id}/continue`).
+   *
+   * With no options, runs every `unchecked[]` item and resumes discovery for
+   * any verifier in `pending_verifiers`. Pass `itemIds` to run specific
+   * unchecked items or retry failed findings that were not charged, or
+   * `verifiers` to limit the run to some verifiers; the two cannot be combined.
+   * `maxChecks` caps the run.
+   *
+   * Resolves to the full {@link ReviewFull} (HTTP 200, 0 checks charged) when
+   * nothing eligible remains, or to a {@link ReviewContinueAccepted} receipt
+   * (HTTP 202) when a run starts. Only the full review has `findings`, so
+   * `"findings" in result` tells them apart. Poll a started run with
+   * `getReview(reviewId, { runId })`, wait with
+   * {@link Lenz.continueReviewAndWait}, or receive
+   * `review.continuation.completed` at the review's webhook.
+   *
+   * The webhook URL, visibility, language, supplied sources, and source
+   * exclusions come from the original review.
+   *
+   * Throws a {@link LenzError} with `statusCode` 409 and `code`
+   * `"review_running"` when a continuation is already active, and
+   * {@link LenzGoneError} (HTTP 410, `content_expired`) when the original
+   * content has expired.
+   */
+  async continueReview(
+    reviewId: string,
+    options?: ContinueReviewOptions,
+  ): Promise<Result<ReviewContinueResult>> {
+    requirePathId("continueReview", "review_id", reviewId);
+    if (options !== undefined && options !== null) {
+      requireObject(options, "continueReview()", "options");
+    }
+    const body = continueReviewBody(options ?? undefined, "continueReview()");
+    const call = resolveCall(this, options, "continueReview()");
+    const idempotencyKey = await jobIdempotencyKey({
+      idempotency: options?.idempotency,
+      idempotencyKey: options?.idempotencyKey ?? options?.idempotency_key,
+    });
+    return asResult(
+      await withIdempotencyKey(idempotencyKey, () =>
+        this._submitContinueReview(reviewId, body, idempotencyKey, transportOf(call)),
+      ),
+    );
+  }
+
+  private async _submitContinueReview(
+    reviewId: string,
+    body: Record<string, unknown>,
+    idempotencyKey: string | undefined,
+    transport: Partial<SendOptions> = {},
+  ): Promise<ReviewContinueResult> {
+    const id = requirePathId("continueReview", "review_id", reviewId);
+    try {
+      const raw = await this.request<unknown>({
+        method: "POST",
+        path: `/reviews/${id}/continue`,
+        json: body,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+        conflictReceipt: "run_id",
+        ...transport,
+      });
+      if (isReviewBody(raw, reviewId) && Array.isArray(raw.findings)) {
+        return settled(keepRaw(raw, withReviewDefaults(raw, aliasesOn(this)) as ReviewFull), false);
+      }
+      if (isContinueAcceptedBody(raw, reviewId)) {
+        const out: ReviewContinueAccepted = aliasesOn(this)
+          ? keepRaw(raw, {
+              ...raw,
+              continuation: normalizeReviewContinuation(raw.continuation) as ReviewContinuation,
+            })
+          : raw;
+        return settled(out, false);
+      }
+      throw unexpectedAnswer("POST", `/reviews/${id}/continue`, raw);
+    } catch (exc) {
+      const namedRunId = exc instanceof LenzError ? exc.body?.["run_id"] : undefined;
+      if (
+        exc instanceof LenzError &&
+        exc.statusCode === 409 &&
+        exc.code === "idempotency_conflict" &&
+        typeof namedRunId === "string" &&
+        namedRunId !== ""
+      ) {
+        return conflictReceipt<ReviewContinueAccepted>(
+          {
+            review_id: reviewId,
+            continuation: {
+              run_id: namedRunId,
+              status: "queued",
+              progress: { total: 0, completed: 0, failed: 0, remaining: 0 },
+              credits: { charged: 0 },
+              failure: null,
+            },
+            poll_after_seconds: null,
+          },
+          exc,
+        );
+      }
+      throw exc;
+    }
+  }
+
+  /**
+   * Continue a review and poll it until the continuation ends; returns the
+   * full review, with new results in `findings[]`.
+   *
+   * When nothing eligible remains (HTTP 200), returns the review at once.
+   * Otherwise polls `getReview(reviewId, { runId })` until
+   * `continuation.status` is `"completed"`, `"failed"`, or `"cancelled"`. A
+   * failed or cancelled continuation is returned, not thrown: read
+   * `continuation.status` and `continuation.failure`.
+   *
+   * Takes the options of {@link Lenz.continueReview} plus `timeoutMs` (default
+   * 10 min), `onUpdate`, and `cancelOnAbort`, which cancels only this
+   * continuation. Throws {@link ReviewTimeoutError} at the deadline (the
+   * continuation keeps running) and {@link LenzAbortError} when `signal` fires.
+   *
+   * ```ts
+   * const review = await client.continueReviewAndWait(reviewId, { maxChecks: 20 });
+   * console.log(review.continuation?.status, review.findings.length);
+   * ```
+   */
+  async continueReviewAndWait(
+    reviewId: string,
+    options: ContinueReviewAndWaitOptions = {},
+  ): Promise<Result<ReviewFull>> {
+    requirePathId("continueReviewAndWait", "review_id", reviewId);
+    requireObject(options, "continueReviewAndWait()", "options");
+    checkWaitBudget(options.timeoutMs, "continueReviewAndWait()");
+    const body = continueReviewBody(options, "continueReviewAndWait()");
+    const timeoutMs = options.timeoutMs ?? REVIEW_DEFAULT_TIMEOUT_MS;
+    const onUpdate = options.onUpdate;
+    const call = resolveCall(this, options, "continueReviewAndWait()", "submitWait");
+    const cancelOnAbort = options.cancelOnAbort === true;
+    const idempotencyKey = await jobIdempotencyKey({
+      idempotency: options.idempotency,
+      idempotencyKey: options.idempotencyKey ?? options.idempotency_key,
+    });
+    return asResult(
+      await withIdempotencyKey(idempotencyKey, async () => {
+        const started = await this._submitContinueReview(
+          reviewId,
+          body,
+          idempotencyKey,
+          transportOf(call),
+        );
+        const replayed = wasIdempotentReplayed(started);
+        if (isReviewBody(started, reviewId)) {
+          return withAbortContext({ reviewId }, async () => {
+            if (onUpdate) {
+              try {
+                onUpdate(started);
+              } catch {
+                // A caller's bug must not break the wait.
+              }
+            }
+            throwIfAborted(call.signals);
+            return started;
+          });
+        }
+        const runId = acceptedId("run_id", started.continuation.run_id, started);
+        const deadline = Date.now() + timeoutMs;
+        const ended = { value: false };
+        return this._cancellingOnAbort(
+          cancelOnAbort,
+          call,
+          "review",
+          () => (ended.value ? [] : [reviewId]),
+          () =>
+            withAbortContext({ reviewId, runId }, () =>
+              this._waitJob<ReviewFull>({
+                deadline,
+                path: `/reviews/${encodeURIComponent(reviewId)}`,
+                id: ["review_id", reviewId],
+                call,
+                read: (transport) => this._getReview(reviewId, { runId }, transport),
+                isBody: (res): res is ReviewFull =>
+                  isReviewBody(res, reviewId) && isContinuationBlock(res.continuation, runId),
+                statusOf: (current) => current.continuation!.status,
+                rawStatusOf: (raw) =>
+                  isPlainObject(raw) &&
+                  isPlainObject(raw["continuation"]) &&
+                  raw["continuation"]["run_id"] === runId
+                    ? raw["continuation"]["status"]
+                    : undefined,
+                returnOnFailedOrCancelled: true,
+                failed: (review) => new ReviewFailedError(withReviewDefaults(review)),
+                timedOut: (last) => new ReviewTimeoutError(reviewId, last, timeoutMs, runId),
+                onUpdate,
+                ended,
+                idempotentReplayed: replayed,
+              }),
+            ),
+          runId,
+        );
+      }),
+    );
+  }
+
+  /**
    * Stop a review, including the verifications it started. Returns the review
    * as it stands afterwards (the full view, as `getReview` returns it):
    * `status: "cancelled"`, or unchanged (`completed`, `failed`) when it had
-   * already ended. Cancelling again is safe, so the call sends no
-   * Idempotency-Key.
+   * already ended with no active continuation. Cancelling again is safe, so the
+   * call sends no Idempotency-Key.
+   *
+   * Pass `runId` to cancel only that run: the review itself, or a
+   * continuation's `run_id`. A delayed retry then never stops a newer
+   * continuation. Cancelling a continuation on a finished review leaves the
+   * review's `status` unchanged and sets `continuation.status` to `"cancelled"`.
    *
    * Throws {@link LenzNotFoundError} (404) for a review that does not exist
    * or is not yours, and {@link LenzGoneError} (HTTP 410) when the review was
    * purged.
    */
-  async cancelReview(reviewId: string, options?: RequestOptions): Promise<Result<ReviewFull>> {
+  async cancelReview(reviewId: string, options?: CancelReviewOptions): Promise<Result<ReviewFull>> {
     requirePathId("cancelReview", "review_id", reviewId);
+    const runId =
+      options && typeof options === "object" && !Array.isArray(options)
+        ? resolveRunId(options as unknown as Record<string, unknown>, "cancelReview()")
+        : undefined;
     const call = resolveCall(this, options, "cancelReview()");
-    return asResult(await this._cancelReview(reviewId, transportOf(call)));
+    return asResult(await this._cancelReview(reviewId, transportOf(call), runId));
   }
 
   /**
@@ -4756,11 +5125,13 @@ export class Lenz {
   private async _cancelReview(
     reviewId: string,
     transport: Partial<SendOptions>,
+    runId?: string,
   ): Promise<ReviewFull> {
     const id = requirePathId("cancelReview", "review_id", reviewId);
     const body = await this.request<ReviewFull>({
       method: "POST",
       path: `/reviews/${id}/cancel`,
+      query: runId !== undefined ? { run_id: runId } : undefined,
       ...transport,
     });
     if (
@@ -4934,6 +5305,7 @@ export class Lenz {
                 idempotentReplayed: replayed,
               }),
             ),
+          reviewId,
         );
       }),
     );
@@ -5154,6 +5526,7 @@ export class Lenz {
                   idempotentReplayed: replayed,
                 }),
               ),
+            reviewId,
           );
         } catch (exc) {
           if (cancelOnTimeout && exc instanceof ReviewTimeoutError && !ended.value) {
@@ -5219,6 +5592,7 @@ export class Lenz {
               ended,
             }),
           ),
+        id,
       ),
     );
   }
@@ -5294,6 +5668,12 @@ export class Lenz {
     call?: Call;
     read: (transport: Partial<SendOptions>) => Promise<unknown>;
     isBody: (body: unknown) => body is T;
+    /** Optional lifecycle status accessor (defaults to `current.status`). */
+    statusOf?: (current: T) => string;
+    /** Optional status extractor for raw/malformed bodies before `isBody` succeeds. */
+    rawStatusOf?: (body: unknown) => unknown;
+    /** When true, return `current` on `failed` / `cancelled` instead of throwing `failed(current)`. */
+    returnOnFailedOrCancelled?: boolean;
     failed: (current: T) => Error;
     timedOut: (last: T | null) => Error;
     onUpdate?: (current: T) => void;
@@ -5369,7 +5749,11 @@ export class Lenz {
           unreadable = undefined;
         } else {
           const named = isPlainObject(body) && body[job.id[0]] === job.id[1];
-          const status = isPlainObject(body) ? body["status"] : undefined;
+          const status = job.rawStatusOf
+            ? job.rawStatusOf(body)
+            : isPlainObject(body)
+              ? body["status"]
+              : undefined;
           const err = unexpectedAnswer("GET", job.path, body);
           if (named && typeof status === "string" && JOB_ENDED_STATUSES.includes(status)) {
             throw err;
@@ -5381,11 +5765,12 @@ export class Lenz {
         if (job.idempotentReplayed !== undefined) {
           setIdempotentReplayed(current, job.idempotentReplayed);
         }
+        const currentStatus = job.statusOf ? job.statusOf(current) : current.status;
         if (
           job.ended &&
-          (current.status === "completed" ||
-            current.status === "failed" ||
-            current.status === "cancelled")
+          (currentStatus === "completed" ||
+            currentStatus === "failed" ||
+            currentStatus === "cancelled")
         ) {
           job.ended.value = true;
         }
@@ -5404,10 +5789,11 @@ export class Lenz {
         // The callback may have aborted: the abort wins over the job's own
         // result, terminal or not.
         throwIfAborted(signals);
-        if (current.status === "completed") return current;
+        if (currentStatus === "completed") return current;
         // `cancelled` (API version 2026-10-11) is the original shape's `failed`
         // with failure class `cancelled`: the same error.
-        if (current.status === "failed" || current.status === "cancelled") {
+        if (currentStatus === "failed" || currentStatus === "cancelled") {
+          if (job.returnOnFailedOrCancelled) return current;
           throw job.failed(current);
         }
       }
@@ -6119,6 +6505,7 @@ export class Lenz {
     kind: AbortCancelKind,
     live: () => readonly string[],
     run: () => Promise<T>,
+    runId?: string,
   ): Promise<T> {
     if (!enabled) return run();
     try {
@@ -6127,7 +6514,7 @@ export class Lenz {
       // Only the caller's abort: the wait's own deadline throws a timeout
       // error, which never cancels.
       if (exc instanceof LenzAbortError && firedSignal(call.signals)) {
-        await this._cancelAfterAbort(kind, live(), call);
+        await this._cancelAfterAbort(kind, live(), call, runId);
       }
       throw exc;
     }
@@ -6144,6 +6531,7 @@ export class Lenz {
     kind: AbortCancelKind,
     ids: readonly string[],
     call: Call,
+    runId?: string,
   ): Promise<void> {
     const distinct = [...new Set(ids.filter((id) => typeof id === "string" && id !== ""))];
     if (distinct.length === 0) return;
@@ -6166,7 +6554,7 @@ export class Lenz {
     const one = async (id: string): Promise<void> => {
       try {
         // Raced, so a fetch that ignores its signal still ends at the budget.
-        const ended = await Promise.race([this._cancelOne(kind, id, transport), spent]);
+        const ended = await Promise.race([this._cancelOne(kind, id, transport, runId), spent]);
         if (ended !== null) {
           this.log(
             "warn",
@@ -6203,17 +6591,22 @@ export class Lenz {
     kind: AbortCancelKind,
     id: string,
     transport: Partial<SendOptions>,
+    runId?: string,
   ): Promise<string | null> {
     if (kind === "task") {
       const out = await this._cancelTask(id, transport);
       return out.cancelled ? null : String(out.status);
     }
+    if (kind === "review") {
+      const out = await this._cancelReview(id, transport, runId);
+      const isContinuation = runId !== undefined && runId !== id;
+      const status = isContinuation ? (out.continuation?.status ?? out.status) : out.status;
+      return status === "cancelled" ? null : String(status);
+    }
     const out =
-      kind === "review"
-        ? await this._cancelReview(id, transport)
-        : kind === "check"
-          ? await this._cancelCheck(id, transport)
-          : await this._cancelCitecheck(id, transport);
+      kind === "check"
+        ? await this._cancelCheck(id, transport)
+        : await this._cancelCitecheck(id, transport);
     return out.status === "cancelled" ? null : String(out.status);
   }
 

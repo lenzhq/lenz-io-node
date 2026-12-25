@@ -1291,6 +1291,11 @@ export interface VerifyBatchInput {
 
 export type VerifyBatchOptions = VerifyBatchInput;
 
+/**
+ * Input for `client.extract(input)`: factual statement extraction. Pulls
+ * checkable factual statements for `client.check`; to check a whole document
+ * across all verifiers, use `client.review` or `client.reviewFile`.
+ */
 export interface ExtractInput {
   /**
    * The text to pull verifiable claims out of, or a single public `http(s)`
@@ -2359,16 +2364,18 @@ export interface VisualFindingDetail extends RawBody {
 }
 
 export interface Finding extends RawBody {
+  /**
+   * Stable opaque identifier (`itm_...`) for this finding within its parent
+   * review. Pass in `itemIds` on `client.continueReview` to retry a failed
+   * item that was not charged.
+   */
+  item_id?: string | null;
   /** 0-based position of this finding in the returned `findings` array. */
   index: number;
   /**
-   * 0-based index within the parent review for this verifier: statement index
-   * for `fact`, `math`, and `logic`; citation or figure occurrence index for
-   * `citation` and `visual`; or the 0-based input item index on standalone
-   * `/check`. Pass as `items[].reviewIndex` (or `review_index`) on
-   * `check({ reviewId, items })` for checkable verifiers (`fact`, `citation`,
-   * `math`, `logic`; not `visual` or `reference`). Absent on responses from servers predating
-   * the field.
+   * 0-based index within the parent review for this verifier. Absent on
+   * responses from servers predating the field.
+   * @deprecated Use `item_id` with `client.continueReview(reviewId, { itemIds })`.
    */
   review_index?: number;
   verifier: VerifierKind;
@@ -2393,23 +2400,32 @@ export interface Finding extends RawBody {
 }
 
 interface UncheckedItemBase extends RawBody {
-  index: number;
+  /** Stable opaque identifier (`itm_...`) within the parent review. Pass in `itemIds` on `client.continueReview`. */
+  item_id?: string | null;
+  /**
+   * 0-based index of this item for its verifier.
+   * @deprecated Use `item_id` with `client.continueReview(reviewId, { itemIds })`.
+   */
+  index?: number | null;
   statement: string;
   citation: string | null;
   positions: Position[];
 }
 
 /**
- * One unchecked statement, citation, or figure found past the review's budget
- * (`ReviewEnvelope.unchecked`). For checkable verifiers (`fact` and `citation`),
- * pass directly inside `client.check({ reviewId, items: [item] })` or as
- * `{ reviewIndex: item.index }` to check it against the parent review
- * (`visual` items are not accepted on standalone `/check`).
+ * One item found in the document that was not checked, because it fell past
+ * `maxChecks` or the review stopped early (`ReviewEnvelope.unchecked`).
+ * `verifier` is any of the six verifiers. Check every remaining item with
+ * `client.continueReview(reviewId)`, or specific ones by passing their
+ * `item_id` in `itemIds`.
  */
 export type UncheckedItem =
   | (UncheckedItemBase & { verifier: "fact" })
   | (UncheckedItemBase & { verifier: "citation" })
-  | (UncheckedItemBase & { verifier: "visual" });
+  | (UncheckedItemBase & { verifier: "math" })
+  | (UncheckedItemBase & { verifier: "visual" })
+  | (UncheckedItemBase & { verifier: "logic" })
+  | (UncheckedItemBase & { verifier: "reference" });
 
 /**
  * Live progress snapshot of an in-flight `/review` or `/check` run.
@@ -2470,6 +2486,137 @@ export interface RunWarning extends RawBody {
 
 /** Alias for {@link Finding}. */
 export type ReviewFinding = Finding;
+
+/** Lifecycle status of a review continuation run. */
+export type ReviewContinuationStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+
+/** Item counters for one continuation run. They do not count the parent review's earlier items. */
+export interface ReviewContinuationProgress extends RawBody {
+  /** Items targeted by this run. */
+  total: number;
+  /** Items completed in this run. */
+  completed: number;
+  /** Items that failed in this run. */
+  failed: number;
+  /** Items still pending or running in this run. */
+  remaining: number;
+}
+
+/**
+ * Status and progress of one continuation run on a review
+ * (`ReviewEnvelope.continuation`, {@link ReviewContinueAccepted}, and the
+ * `review.continuation.*` webhooks).
+ */
+export interface ReviewContinuation extends RawBody {
+  /** Identifier of this run. Pass as `runId` to `getReview` or `cancelReview`. */
+  run_id: string;
+  /** Lifecycle status of this run; the parent review's own `status` is separate. */
+  status: ReviewContinuationStatus;
+  /** Item counters for this run. */
+  progress: ReviewContinuationProgress;
+  /** Net checks billed by this run (`credits.charged`). */
+  credits: ReviewCredits;
+  /** Set when the run failed. */
+  failure?: Failure | null;
+}
+
+/**
+ * Receipt `client.continueReview` returns when a continuation run starts
+ * (HTTP 202). Poll with
+ * `client.getReview(review_id, { runId: continuation.run_id })`.
+ */
+export interface ReviewContinueAccepted extends RawBody, ResponseMeta {
+  /** The parent review's id. */
+  review_id: string;
+  /** The run that was started. */
+  continuation: ReviewContinuation;
+  /** Suggested seconds between polls; `null` once terminal. */
+  poll_after_seconds?: number | null;
+  /**
+   * `true` when a 409 `idempotency_conflict` that names the continuation run settled
+   * the call (`httpStatus` 409), `false` on the 202 that accepted it.
+   * Non-enumerable, like `raw`.
+   */
+  readonly settledByConflict?: boolean;
+}
+
+/**
+ * Return value of `client.continueReview`: full {@link ReviewFull} (HTTP 200)
+ * when nothing eligible remains, or {@link ReviewContinueAccepted} (HTTP 202)
+ * when a continuation run starts. Narrow with `"findings" in res`.
+ */
+export type ReviewContinueResult = ReviewContinueAccepted | ReviewFull;
+
+/** Options for `client.continueReview(reviewId, options?)` (`POST /api/v1/reviews/{review_id}/continue`). */
+export interface ContinueReviewOptions extends RequestOptions {
+  /**
+   * `item_id` values (`itm_...`, up to 200) to run, from `review.unchecked` or
+   * from failed `review.findings` that were not charged. Cannot be combined
+   * with `verifiers`.
+   */
+  itemIds?: readonly string[];
+  /** Snake_case alias for `itemIds`. */
+  item_ids?: readonly string[];
+  /**
+   * Subset of verifiers to continue (`"fact"`, `"citation"`, `"math"`,
+   * `"visual"`, `"logic"`, `"reference"`). Cannot be combined with `itemIds`.
+   */
+  verifiers?: readonly VerifierKind[];
+  /** Cap on checks in this continuation (integer `>= 1`). Omit to run all eligible items. */
+  maxChecks?: number;
+  /** Snake_case alias for `maxChecks`. */
+  max_checks?: number;
+  /** Send an `Idempotency-Key` header (default `true`). */
+  idempotency?: boolean;
+  /** Explicit `Idempotency-Key` header. Wins over `idempotency`. */
+  idempotencyKey?: string;
+  /** Snake_case alias for `idempotencyKey`. */
+  idempotency_key?: string;
+}
+
+/** Alias for {@link ContinueReviewOptions}. */
+export type ContinueReviewInput = ContinueReviewOptions;
+
+/** Options for `client.continueReviewAndWait(reviewId, options?)`. */
+export interface ContinueReviewAndWaitOptions extends ContinueReviewOptions {
+  /** Deadline for the wait in milliseconds. Default 600,000 ms (10 min). The continuation keeps running past it. */
+  timeoutMs?: number;
+  /** Called with the review on every poll whose body changed. */
+  onUpdate?: (review: ReviewFull) => void;
+  /**
+   * Cancel this continuation on the server when `signal` fires after it was
+   * accepted (default `false`). Sends `cancelReview` with the continuation's
+   * `runId`, so the parent review and any newer continuation are left alone.
+   */
+  cancelOnAbort?: boolean;
+}
+
+/** Options for `client.cancelReview(reviewId, options?)`. */
+export interface CancelReviewOptions extends RequestOptions {
+  /**
+   * Cancel only this run: the review's own id, or a continuation's `run_id`.
+   * A delayed retry then never stops a newer continuation.
+   */
+  runId?: string;
+  /** Snake_case alias for `runId`. */
+  run_id?: string;
+}
+
+/** Wire payload for `review.continuation.completed` / `review.continuation.failed` / `review.continuation.cancelled` webhooks. */
+export interface ReviewContinuationWebhookPayload extends RawBody {
+  event:
+    | "review.continuation.completed"
+    | "review.continuation.failed"
+    | "review.continuation.cancelled";
+  event_id: string;
+  review_id: string;
+  run_id: string;
+  status: "completed" | "failed" | "cancelled";
+  continuation: ReviewContinuation;
+  review: ReviewFull;
+  attempt: number;
+  delivered_at: string;
+}
 
 /** What both views of a review share. */
 export interface ReviewEnvelope extends RawBody, ResponseMeta {
@@ -2554,6 +2701,17 @@ export interface ReviewEnvelope extends RawBody, ResponseMeta {
    * @deprecated Read `unchecked`.
    */
   more_citations: ReviewMoreCitation[] | null;
+  /**
+   * The active or most recent continuation run, or the one selected with
+   * `getReview(reviewId, { runId })`. `null` when the review has not been
+   * continued.
+   */
+  continuation?: ReviewContinuation | null;
+  /**
+   * Enabled verifiers whose discovery stage did not finish before the review
+   * stopped. `client.continueReview(reviewId)` resumes discovery for them.
+   */
+  pending_verifiers?: VerifierKind[];
   /** On `failed`, why. */
   failure: ReviewFailureBlock | null;
 }
@@ -2663,12 +2821,12 @@ export interface ReviewInput {
   /** Assessment confidence bands that escalate to full verification. Default `["low"]`; `[]` means no band rule. */
   confidence?: ConfidenceBand[];
   /**
-   * Optional cap on total checks across all verifiers (`>= 0`, no upper cap;
-   * checks all extracted statements and citations when omitted). `0` checks no
-   * statement (with `maxCitations`: a review of the draft's citations only).
+   * Optional cap on total checks across all verifiers (`>= 1`, no upper cap;
+   * checks all extracted statements and citations when omitted). Passing `0` is
+   * deprecated: use `client.extract` to pull statements without checking them.
    */
   maxChecks?: number;
-  /** Snake_case alias for `maxChecks` (`>= 0`, no upper cap; checks all when omitted). */
+  /** Snake_case alias for `maxChecks` (`>= 1`, no upper cap; checks all when omitted). */
   max_checks?: number;
   /**
    * Optional subset of verifiers to run (`"fact"`, `"citation"`, `"math"`,
@@ -2751,6 +2909,13 @@ export interface GetReviewOptions {
   view?: "full" | "issues";
   /** Filter `findings[]` to the given triage buckets (cannot be combined with `view: "issues"`). */
   triage?: readonly FindingTriage[];
+  /**
+   * Continuation run to report in `review.continuation` (its `run_id`). Omit
+   * for the active or most recent one.
+   */
+  runId?: string;
+  /** Snake_case alias for `runId`. */
+  run_id?: string;
 }
 
 // ── Citation check (`POST /citecheck`, `GET /citechecks/{citecheck_id}`) ──
@@ -3030,9 +3195,13 @@ export interface ReviewFileOptions extends RequestOptions {
   verdicts?: VerificationVerdict[];
   /** Assessment confidence bands that escalate to full verification. */
   confidence?: ConfidenceBand[];
-  /** Optional cap on total checks across all verifiers (`>= 0`, no upper cap; checks all extracted statements and citations when omitted). */
+  /**
+   * Optional cap on total checks across all verifiers (`>= 1`, no upper cap;
+   * checks all extracted statements and citations when omitted). Passing `0` is
+   * deprecated: use `client.extractFile` to pull statements without checking them.
+   */
   maxChecks?: number;
-  /** Snake_case alias for `maxChecks` (`>= 0`, no upper cap; checks all when omitted). */
+  /** Snake_case alias for `maxChecks` (`>= 1`, no upper cap; checks all when omitted). */
   max_checks?: number;
   /**
    * Optional subset of verifiers to run (`"fact"`, `"citation"`, `"math"`,
@@ -3134,17 +3303,26 @@ export type CheckStatus = "queued" | "running" | "verifying" | "completed" | "fa
  */
 export type CheckItemInput =
   | string
-  | Exclude<UncheckedItem, { verifier: "visual" }>
+  | (Extract<UncheckedItem, { verifier: "fact" | "citation" }> & { index: number })
   | {
-      /** Only checkable `UncheckedItem` rows carry `verifier` (`"visual"` and `"reference"` items are rejected). */
+      /** Only checkable `UncheckedItem` rows (`fact` or `citation` with numeric `index`) carry `verifier`; use `continueReview` for other verifiers or `item_id` items. */
       verifier?: never;
       /** Statement text to check (optional when `reviewId` and `reviewIndex` / `review_index` are set). */
       statement?: string;
-      /** With `reviewId`: 0-based statement or citation occurrence index in the parent review. */
+      /**
+       * With `reviewId`: 0-based statement or citation occurrence index in the parent review.
+       * @deprecated Use `client.continueReview` with `itemIds` instead.
+       */
       reviewIndex?: number | null;
-      /** Snake_case alias for `reviewIndex`. */
+      /**
+       * Snake_case alias for `reviewIndex`.
+       * @deprecated Use `client.continueReview` with `itemIds` instead.
+       */
       review_index?: number | null;
-      /** With `reviewId` and `reviewIndex` on a citation item: optional disambiguating citation target. */
+      /**
+       * With `reviewId` and `reviewIndex` on a citation item: optional disambiguating citation target.
+       * @deprecated Use `client.continueReview` with `itemIds` instead.
+       */
       citation?: string | null;
       positions?: Position[] | null;
       context?: string | null;
@@ -3168,16 +3346,26 @@ export type CheckItemInput =
 
 /** Options for `client.check(options)` (`POST /api/v1/check`). */
 export interface CheckOptions extends RequestOptions {
-  /** Which verifier to run (`"fact"`, `"citation"`, `"math"`, or `"logic"`; `"visual"` and `"reference"` are part of {@link VerifierKind} for review findings and are rejected on standalone `/check`). Defaults to `"fact"`. */
+  /**
+   * Which verifier to run: `"fact"` (default) or `"citation"`. `"math"` and
+   * `"logic"` are accepted but deprecated here: use `client.review` with
+   * `verifiers: ["math"]` or `verifiers: ["logic"]`. `"visual"` and
+   * `"reference"` are part of {@link VerifierKind} for review findings and are
+   * rejected on `/check`.
+   */
   verifier?: VerifierKind;
   /**
-   * Optional `review_id` of an existing `/review` owned by the caller.
-   * When set, `/check` inherits the review's context (`language`, `exclude_sources`,
-   * `supplied_sources`, entity glossary, and statement positions) and records
-   * completed findings on the parent review.
+   * `review_id` of an existing `/review` owned by the caller. The check
+   * inherits the review's context and records completed findings on it.
+   * @deprecated Use `client.continueReview` or `client.continueReviewAndWait`
+   * to check what a review left open.
    */
   reviewId?: string | null;
-  /** Snake_case alias for `reviewId`. */
+  /**
+   * Snake_case alias for `reviewId`.
+   * @deprecated Use `client.continueReview` or `client.continueReviewAndWait`
+   * to check what a review left open.
+   */
   review_id?: string | null;
   /** Statements or structured items to check (1 to 20). */
   items?: CheckItemInput[];

@@ -11,6 +11,8 @@ import type {
   Citecheck,
   Coverage,
   FailureClass,
+  ReviewContinuation,
+  ReviewContinuationWebhookPayload,
   ReviewFailureBlock,
   ReviewFull,
   TaskStatus,
@@ -29,6 +31,9 @@ export type WebhookEventKind =
   | "review.completed"
   | "review.failed"
   | "review.cancelled"
+  | "review.continuation.completed"
+  | "review.continuation.failed"
+  | "review.continuation.cancelled"
   | "citecheck.completed"
   | "citecheck.failed"
   | "citecheck.cancelled"
@@ -204,6 +209,46 @@ export interface ReviewCancelled extends ReviewEventBase {
 export type ReviewEvent = ReviewCompleted | ReviewFailed | ReviewCancelled;
 
 /**
+ * `event=review.continuation.completed` / `review.continuation.failed` /
+ * `review.continuation.cancelled` — a continuation of a review ended.
+ *
+ * `continuation` covers this run only. `review` is the whole review, as
+ * `client.getReview` returns it, findings from before the continuation
+ * included. **Dedupe on `eventId`**: it is stable across every retry, while
+ * `attempt` changes. Sent to the original review's webhook URL.
+ */
+export interface ReviewContinuationEventBase extends WebhookEventBase {
+  event:
+    | "review.continuation.completed"
+    | "review.continuation.failed"
+    | "review.continuation.cancelled";
+  eventId: string;
+  reviewId: string;
+  runId: string;
+  continuation: ReviewContinuation;
+  review: ReviewFull;
+  raw: ReviewContinuationWebhookPayload & Record<string, unknown>;
+}
+
+export interface ReviewContinuationCompleted extends ReviewContinuationEventBase {
+  event: "review.continuation.completed";
+}
+
+export interface ReviewContinuationFailed extends ReviewContinuationEventBase {
+  event: "review.continuation.failed";
+}
+
+export interface ReviewContinuationCancelled extends ReviewContinuationEventBase {
+  event: "review.continuation.cancelled";
+}
+
+/** Any review continuation event. */
+export type ReviewContinuationEvent =
+  | ReviewContinuationCompleted
+  | ReviewContinuationFailed
+  | ReviewContinuationCancelled;
+
+/**
  * `event=citecheck.completed` / `citecheck.failed` / `citecheck.cancelled` — a
  * citation check ended.
  * `citecheck` is the whole check, as `client.getCitecheck` returns it.
@@ -279,6 +324,9 @@ export type WebhookEvent =
   | ReviewCompleted
   | ReviewFailed
   | ReviewCancelled
+  | ReviewContinuationCompleted
+  | ReviewContinuationFailed
+  | ReviewContinuationCancelled
   | CitecheckCompleted
   | CitecheckFailed
   | CitecheckCancelled
@@ -318,6 +366,9 @@ export interface WebhookEventMap {
   "review.completed": ReviewCompleted;
   "review.failed": ReviewFailed;
   "review.cancelled": ReviewCancelled;
+  "review.continuation.completed": ReviewContinuationCompleted;
+  "review.continuation.failed": ReviewContinuationFailed;
+  "review.continuation.cancelled": ReviewContinuationCancelled;
   "citecheck.completed": CitecheckCompleted;
   "citecheck.failed": CitecheckFailed;
   "citecheck.cancelled": CitecheckCancelled;
@@ -385,6 +436,19 @@ function isReviewShape(v: unknown): boolean {
   return hasCanonical || hasLegacy;
 }
 
+/** The members a `ReviewContinuation` cannot be read without. */
+function isReviewContinuationShape(v: unknown): boolean {
+  const c = asObject(v);
+  return (
+    !!c &&
+    typeof c["run_id"] === "string" &&
+    c["run_id"] !== "" &&
+    typeof c["status"] === "string" &&
+    asObject(c["progress"]) !== null &&
+    asObject(c["credits"]) !== null
+  );
+}
+
 /** The members a `Citecheck` cannot be read without (the lists are filled when parsed). */
 function isCitecheckShape(v: unknown): boolean {
   const c = asObject(v);
@@ -449,7 +513,27 @@ export function isEvent<K extends keyof WebhookEventMap>(
   if (kind === "certificate.timestamped" || kind === "certificate.withdrawn") {
     return asObject(raw["coverage"]) !== null;
   }
-  // The nested review / check must be in the state the event names.
+  // The nested continuation / review / check must be in the state the event names.
+  if (kind.startsWith("review.continuation.")) {
+    const expected = kind.slice("review.continuation.".length);
+    const review = asObject(e["review"]);
+    const continuation = asObject(e["continuation"]);
+    const rawStatus = raw["status"];
+    return (
+      typeof e["eventId"] === "string" &&
+      e["eventId"] !== "" &&
+      typeof e["reviewId"] === "string" &&
+      e["reviewId"] !== "" &&
+      typeof e["runId"] === "string" &&
+      e["runId"] !== "" &&
+      isReviewShape(review) &&
+      review?.["review_id"] === e["reviewId"] &&
+      isReviewContinuationShape(continuation) &&
+      continuation?.["run_id"] === e["runId"] &&
+      continuation?.["status"] === expected &&
+      (rawStatus === undefined || rawStatus === expected)
+    );
+  }
   if (kind.startsWith("review.")) {
     return isReviewShape(e["review"]) && nestedStatus(e["review"]) === kind.slice("review.".length);
   }

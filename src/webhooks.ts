@@ -31,6 +31,7 @@ function argumentError(
 import { withCheckDefaults, withCitecheckDefaults, withReviewDefaults } from "./reviewDefaults.js";
 import {
   normalizeOptions,
+  normalizeReviewContinuation,
   normalizeWebhookStatus,
   normalizeVerification,
   webhookResultDefaults,
@@ -47,6 +48,8 @@ import type {
   CheckWebhookPayload,
   Citecheck,
   Coverage,
+  ReviewContinuation,
+  ReviewContinuationWebhookPayload,
   ReviewFailureBlock,
   ReviewFull,
   TaskStatus,
@@ -248,6 +251,11 @@ export type {
   CitecheckFailed,
   ReviewCancelled,
   ReviewCompleted,
+  ReviewContinuationCancelled,
+  ReviewContinuationCompleted,
+  ReviewContinuationEvent,
+  ReviewContinuationEventBase,
+  ReviewContinuationFailed,
   ReviewEvent,
   ReviewEventBase,
   ReviewFailed,
@@ -415,6 +423,43 @@ function buildEvent(payload: Record<string, unknown>): WebhookEvent {
       certEvent.reviewId = payload["review_id"];
     }
     return certEvent;
+  }
+  if (
+    event === "review.continuation.completed" ||
+    event === "review.continuation.failed" ||
+    event === "review.continuation.cancelled"
+  ) {
+    const review = payload["review"];
+    const continuation = payload["continuation"];
+    if (
+      review &&
+      typeof review === "object" &&
+      !Array.isArray(review) &&
+      continuation &&
+      typeof continuation === "object" &&
+      !Array.isArray(continuation)
+    ) {
+      const contObj = continuation as Record<string, unknown>;
+      const eventId = typeof payload["event_id"] === "string" ? payload["event_id"] : "";
+      const reviewId = typeof payload["review_id"] === "string" ? payload["review_id"] : "";
+      const runId = has(payload, "run_id")
+        ? typeof payload["run_id"] === "string"
+          ? payload["run_id"]
+          : ""
+        : typeof contObj["run_id"] === "string"
+          ? contObj["run_id"]
+          : "";
+      return {
+        ...base,
+        event,
+        eventId,
+        reviewId,
+        runId,
+        continuation: normalizeReviewContinuation(continuation) as ReviewContinuation,
+        review: withReviewDefaults(review) as ReviewFull,
+        raw: payload as ReviewContinuationWebhookPayload & Record<string, unknown>,
+      };
+    }
   }
   if (event === "review.completed" || event === "review.failed" || event === "review.cancelled") {
     const review = payload["review"];

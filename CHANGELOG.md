@@ -8,6 +8,13 @@ All notable changes to this SDK are documented here. Format follows
 
 ### Added
 
+- `continueReview(reviewId, options?)` and `continueReviewAndWait(reviewId, options?)`: check what a finished review left open without resubmitting the document (`POST /api/v1/reviews/{review_id}/continue`). Options: `itemIds` / `item_ids` (up to 200) or `verifiers`, `maxChecks` / `max_checks` (`>= 1`), and `idempotency` / `idempotencyKey`. `continueReview` resolves to the full `ReviewFull` on HTTP `200` (nothing eligible remains, 0 checks charged) or `ReviewContinueAccepted` on HTTP `202`; `continueReviewAndWait` handles both and resolves to `ReviewFull`.
+- `runId` on `getReview` (`?run_id=`) selects which continuation run `review.continuation` reports; on `cancelReview` it cancels only that run.
+- `continuation` (`ReviewContinuation | null`) and `pending_verifiers` (`VerifierKind[]`) on `ReviewEnvelope` (`ReviewFull`, `ReviewIssues`).
+- `item_id` (`itm_...`) on `Finding` and `UncheckedItem`: a stable identifier within the parent review, accepted in `itemIds` on `continueReview`.
+- Webhook events `review.continuation.completed`, `review.continuation.failed`, and `review.continuation.cancelled`, narrowed by `isEvent`, carrying `reviewId`, `runId`, `eventId`, `continuation`, and the full `review`.
+- Types `ReviewContinuation`, `ReviewContinuationProgress`, `ReviewContinueAccepted`, `ContinueReviewOptions`, `ContinueReviewAndWaitOptions`, `CancelReviewOptions`, `ReviewContinuationCompleted`, `ReviewContinuationFailed`, `ReviewContinuationCancelled`, `ReviewContinuationEvent`, `ReviewContinuationEventBase`, and `ReviewContinuationWebhookPayload`.
+
 - `check`, `checkAndWait`, `getCheck`, and `cancelCheck` on `Lenz`: run a verifier (`fact`, `citation`, `math`, or `logic`) on 1 to 20 items (`POST /api/v1/check`, `GET /api/v1/checks/{checkId}`, `POST /api/v1/checks/{checkId}/cancel`) and receive unified `Finding` objects (`CheckResult`, `Check`, `CheckCompleted`, `CheckFailed`, `CheckCancelled`).
 - Unified `Finding` type (`review.findings` and `check.findings`) with the 13-key universal spine (`index`, `verifier`, `status`, `is_issue`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `failure`), `FindingSuggestion`, `FactFindingDetail` (`sources`, `url`, `coverage`), `CitationFindingDetail`, `CitationCited`, `CitationSource`, and `CitationRegistry`. `FactFindingDetail.coverage` (`Coverage | null | undefined`) exposes owner-only warranty status on completed fact findings across `/check` and `/review`.
 - `ExtractedStatement` (`out.statements` on `extract` and `extractFile`), with `statement` and `positions`.
@@ -17,12 +24,18 @@ All notable changes to this SDK are documented here. Format follows
 
 ### Changed
 
+- `UncheckedItem.verifier` spans all six verifiers (`fact`, `citation`, `math`, `visual`, `logic`, `reference`), and `UncheckedItem.index` is optional and nullable. Code that reads `index` as a number needs a null check, or can switch to `item_id`.
+- `extract` and `extractFile` are documented as factual statement extraction for `/check`. Use `review` or `reviewFile` to check a whole document across all verifiers.
 - Unified stage-agnostic fact-check contract: removed `depth` from `CheckOptions` (`check()` / `checkAndWait()`), narrowed `FindingStatus` to `"completed" | "failed"`, updated `FactFindingDetail` to `sources`, `url`, and optional owner-only `coverage`, and raised the `maxAssessments` ceiling documentation from `0..50` to `0..100`.
 - Refreshed `openapi.json` schema snapshot from `lenzhq/Lenz` (`POST /api/v1/check`, `GET /api/v1/checks/{check_id}`, `POST /api/v1/checks/{check_id}/cancel`, `FactFindingDetailOut.coverage`, and omission of `cost_options` on `2026-10-11` `GET /me/usage` schema).
 - Aligned README, JSDocs, agent skill (`skills/lenz-api/SKILL.md`), `context7.json`, and runnable examples with the canonical three-endpoint surface (`/review`, `/extract`, `/check`), five verifiers (`fact`, `citation`, `math`, `visual`, `logic`), assessment/verification stage terminology (replacing `quick check` / `deep check`), unified 1-action-1-check pricing (`checks` unit; wire JSON retains `credits` keys), four-stage verification pipeline (`Framing → Research → Panel Review → Conclusion`; wire progress step `adjudication` for Panel Review), per-account 24h / 1h verdict cache, and all 39 supported output languages.
 
 ### Deprecated
 
+- `reviewId`, `items[].reviewIndex`, and `items[].citation` on `check` and `checkAndWait`, in favor of `continueReview` and `continueReviewAndWait` (still accepted).
+- `verifier: "math"` and `verifier: "logic"` on `check` and `checkAndWait`, in favor of `review` with `verifiers: ["math"]` or `verifiers: ["logic"]` (still accepted).
+- `Finding.review_index` and `UncheckedItem.index`, in favor of `item_id` with `continueReview`.
+- `maxChecks: 0` on `review` and `reviewFile` (still accepted): use `extract` or `extractFile` for statement extraction, or omit `maxChecks` to check all extracted statements and citations.
 - `EscalationPolicy.depth` and the `depth` option on `ReviewInput`, `ReviewEscalateOption`, and `ReviewFileOptions` (`review`, `reviewAndWait`, `reviewFile`, `reviewFileAndWait`): retained as silent no-ops for 4.x compatibility. Requests omit `depth` from wire payloads, and `review.policy.depth` defaults to `"standard"` when omitted by the server.
 - `verify`, `verifyAndWait`, `verifyBatch`, `verifyBatchAndWait`, `assess`, `citecheck`, and `citecheckAndWait` are marked `@deprecated` in favor of `check` and `checkAndWait` (kept functional for backward compatibility).
 - `ReviewEnvelope.summary` and `ReviewListItem.summary` are marked `@deprecated` in favor of `stats`, `warnings`, and `unchecked` (kept populated for backward compatibility).

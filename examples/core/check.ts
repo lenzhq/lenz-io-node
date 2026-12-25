@@ -1,17 +1,17 @@
 /**
- * Run individual verifiers with `/check` — after `/extract`, or on unchecked
- * items from a `/review`.
+ * Extract factual statements and check them with `/check`, then continue a
+ * `/review` to check the items it left open.
  *
  *   export LENZ_API_KEY=lenz_...
  *   npx tsx examples/core/check.ts
  *
- * `check` runs one verifier (`"fact"`, `"citation"`, `"math"`, or `"logic"`)
- * on 1 to 20 items and returns `findings[]`. It settles on the initial
- * response when possible and runs asynchronously when a fuller fact
- * investigation is needed (at 0 extra checks) — `checkAndWait` handles both.
+ * `check` runs one verifier (`"fact"` or `"citation"`) on 1 to 20 items and
+ * returns `findings[]`. It settles on the initial response when possible and
+ * runs asynchronously when a fuller fact investigation is needed (at 0 extra
+ * checks) — `checkAndWait` handles both. For `math` or `logic`, use `review`
+ * with `verifiers: ["math"]` or `verifiers: ["logic"]`.
  *
- * Pricing: 1 check per statement or citation checked; `math` and `logic` cost
- * 0 checks when clean and 1 check per surfaced issue. Failed or cached items
+ * Pricing: 1 check per statement or citation checked. Failed or cached items
  * cost 0 checks. The wire field `check.credits.charged` reports checks spent.
  */
 
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
   const client = new Lenz();
 
   try {
-    // 1. Extract atomic statements, then fact-check them with disambiguation
+    // 1. Extract factual statements, then fact-check them with disambiguation
     //    context (up to 1,000 chars; identifies scope/entities, never treated
     //    as evidence) and excluded domains (up to 20 URLs, DOIs, or domains).
     const extracted = await client.extract({ text: PASSAGE, locate: true });
@@ -71,24 +71,26 @@ async function main(): Promise<void> {
       console.log(`Checks charged: ${checked.credits.charged}\n`);
     }
 
-    // 2. Review a draft with a tight `maxChecks` budget, then check remaining
-    //    `review.unchecked` items against the parent review. Passing `reviewId`
-    //    inherits the review's language, context, and sources, and records the
-    //    new findings on the review.
+    // 2. Review a draft with a tight `maxChecks` budget, then continue it on
+    //    the remaining `review.unchecked` items. A continuation keeps the
+    //    review's language and sources, and new findings join the review.
+    //    Omit `itemIds` to run everything left.
     const review = await client.reviewAndWait({ text: DRAFT, maxChecks: 2 });
     const remaining = review.unchecked ?? [];
     console.log(
       `Review ${review.review_id} checked ${review.findings.length} item(s); ${remaining.length} unchecked.`,
     );
 
-    const nextFactItems = remaining.filter((item) => item.verifier === "fact").slice(0, 20);
-    if (nextFactItems.length > 0) {
-      const followUp = await client.checkAndWait({
-        verifier: "fact",
-        reviewId: review.review_id,
-        items: nextFactItems,
-      });
-      console.log(`Follow-up checked ${followUp.findings.length} more item(s).`);
+    const itemIds = remaining
+      .filter((item) => item.verifier === "fact")
+      .flatMap((item) => (item.item_id ? [item.item_id] : []))
+      .slice(0, 200);
+    if (itemIds.length > 0) {
+      const continued = await client.continueReviewAndWait(review.review_id, { itemIds });
+      const run = continued.continuation;
+      console.log(
+        `Continuation ${run?.status ?? "not needed"}: ${run?.progress.completed ?? 0} more item(s) checked.`,
+      );
     }
   } catch (exc) {
     if (exc instanceof CheckTimeoutError) {

@@ -188,6 +188,28 @@ const METHODS: Method[] = [
     run: (c, o) => c.reviewFile(new Uint8Array([1, 2, 3]), { filename: "test.docx", ...o }),
   },
   {
+    name: "continueReview",
+    python: "continue_review",
+    takes: "all",
+    replies: [
+      {
+        status: 202,
+        body: {
+          review_id: REVIEW_ID,
+          continuation: {
+            run_id: "run_1",
+            status: "queued",
+            progress: { total: 2, completed: 0, failed: 0, remaining: 2 },
+            credits: { charged: 0 },
+            failure: null,
+          },
+          poll_after_seconds: 5,
+        },
+      },
+    ],
+    run: (c, o) => c.continueReview(REVIEW_ID, { maxChecks: 5, idempotencyKey: "k-cont", ...o }),
+  },
+  {
     name: "getReview",
     python: "get_review",
     takes: "all",
@@ -389,6 +411,55 @@ const METHODS: Method[] = [
       { body: REVIEW_COMPLETED },
     ],
     run: (c, o) => c.reviewFileAndWait(new Uint8Array([1, 2, 3]), { filename: "test.docx", ...o }),
+  },
+  {
+    name: "continueReviewAndWait",
+    python: "continue_review_and_wait",
+    takes: "submitWait",
+    replies: [
+      {
+        status: 202,
+        body: {
+          review_id: REVIEW_ID,
+          continuation: {
+            run_id: "run_1",
+            status: "queued",
+            progress: { total: 2, completed: 0, failed: 0, remaining: 2 },
+            credits: { charged: 0 },
+            failure: null,
+          },
+          poll_after_seconds: 5,
+        },
+      },
+      {
+        body: {
+          ...REVIEW_COMPLETED,
+          poll_after_seconds: 5,
+          continuation: {
+            run_id: "run_1",
+            status: "running",
+            progress: { total: 2, completed: 1, failed: 0, remaining: 1 },
+            credits: { charged: 1 },
+            failure: null,
+          },
+        },
+      },
+      {
+        body: {
+          ...REVIEW_COMPLETED,
+          poll_after_seconds: null,
+          continuation: {
+            run_id: "run_1",
+            status: "completed",
+            progress: { total: 2, completed: 2, failed: 0, remaining: 0 },
+            credits: { charged: 2 },
+            failure: null,
+          },
+        },
+      },
+    ],
+    run: (c, o) =>
+      c.continueReviewAndWait(REVIEW_ID, { maxChecks: 5, idempotencyKey: "k-cont-w", ...o }),
   },
   {
     name: "waitForReview",

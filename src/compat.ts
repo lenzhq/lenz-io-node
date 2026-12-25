@@ -845,6 +845,21 @@ export function normalizeReviewListItem(body: unknown): unknown {
   return b;
 }
 
+/** A review continuation block: fills omitted progress counters with 0 and normalizes `failure` if present. */
+export function normalizeReviewContinuation(body: unknown): unknown {
+  if (!isObj(body)) return body;
+  const b: Obj = { ...body };
+  if (isObj(b["progress"])) {
+    const p: Obj = { ...b["progress"] };
+    for (const k of ["total", "completed", "failed", "remaining"]) {
+      if (p[k] === undefined || p[k] === null) p[k] = 0;
+    }
+    b["progress"] = p;
+  }
+  update(b, "failure", (f) => normalizeFailureBlock(f));
+  return b;
+}
+
 /**
  * A review body (either view): a newer-shape part gains the original names;
  * an original-shape part only the newer names. Run before the defaults.
@@ -855,6 +870,7 @@ export function normalizeReview(body: unknown): unknown {
   update(b, "summary", (s) => normalizeReviewSummary(s, b["more_claims"]));
   update(b, "policy", normalizeReviewPolicy);
   update(b, "failure", (f) => normalizeFailureBlock(f));
+  update(b, "continuation", normalizeReviewContinuation);
   update(
     b,
     "failures",
