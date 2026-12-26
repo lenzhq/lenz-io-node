@@ -1,7 +1,7 @@
 ---
 name: lenz-api
 description: >-
-  Verify factual statements, figures, internal logic, and source citations in text, URLs, or documents using the Lenz Accuracy Verification API (/review, /extract, /check) and the official lenz-io TypeScript/Node.js SDK. Use when an agent needs to review whole drafts across all six verifiers (fact, citation, math, visual, logic, reference), extract atomic statements, run targeted verifier checks, or integrate document accuracy verification into publishing, research, or LLM output pipelines.
+  Verify factual statements, figures, internal logic, and source citations in text, URLs, or documents using the Lenz Accuracy Verification API (/review, /extract, /check) and the official lenz-io TypeScript/Node.js SDK. Use when an agent needs to review whole drafts across all six verifiers (fact, citation, math, visual, logic, reference), extract atomic statements, run targeted verifier checks, or integrate accuracy review into publishing, research, or LLM output pipelines.
 ---
 
 # Lenz Accuracy Verification API (`lenz-api`)
