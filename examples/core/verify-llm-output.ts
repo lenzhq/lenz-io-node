@@ -30,9 +30,9 @@ async function main(): Promise<void> {
   console.log(`Extracted ${statements.length} statement(s).\n`);
 
   // Step 2: check statements in batches of up to 20. Every completed finding
-  // returns a unified accuracy verdict (`Accurate`, `Mostly accurate`, `Mixed`,
-  // `Mostly inaccurate`, `Inaccurate`, or `No Public Record`) and `triage`
-  // (`"fix" | "review" | "ok" | "not_checked"`).
+  // returns a unified verdict (`Supported`, `Partly supported`,
+  // `Partly contradicted`, `Contradicted`, `Insufficient evidence`, or `Not checked`)
+  // and 1-to-1 `triage` (`"ok" | "review" | "fix" | "not_checked"`).
   const findings: Finding[] = [];
   for (let i = 0; i < statements.length; i += 20) {
     const batch = await client.checkAndWait({

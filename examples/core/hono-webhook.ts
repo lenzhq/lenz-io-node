@@ -43,10 +43,6 @@ app.post("/webhook", async (c) => {
     console.log(`Certificate timestamped: ${event.certificateId ?? event.coverage.certificate_id}`);
   } else if (isEvent(event, "certificate.withdrawn")) {
     console.warn(`Certificate withdrawn: ${event.certificateId ?? event.coverage.certificate_id}`);
-  } else if (isEvent(event, "verification.completed")) {
-    console.log(`Completed: ${event.verificationId} -> ${event.verification.result.verdict}`);
-  } else if (isEvent(event, "verification.failed")) {
-    console.warn(`Verification failed: ${event.taskId} (${event.failure?.code})`);
   } else {
     console.log(`Unhandled webhook event: ${event.event}`);
   }

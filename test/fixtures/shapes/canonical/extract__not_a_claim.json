@@ -1,9 +1,0 @@
-{
-  "status": 200,
-  "body": {
-    "status": "no_checkable_claim",
-    "claims": [],
-    "presumed_intent": "",
-    "original_input": "What a lovely day."
-  }
-}

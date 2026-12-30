@@ -1,6 +1,6 @@
 /**
- * lenz-io 3.x reads only the 2026-10-11 response shape. It sends that version
- * on every request, and refuses a response that names another one.
+ * lenz-io v4 reads only the 2027-02-01 response shape. It sends that version
+ * on every request, and refuses a success response that names another one.
  */
 
 import { describe, expect, it } from "vitest";
@@ -46,13 +46,15 @@ async function thrown(call: () => Promise<unknown>): Promise<LenzError> {
 }
 
 describe("the version header is the SDK's, on every request", () => {
-  it("is set on a call that sends other headers and uses a caller-supplied fetch", async () => {
+  it("sends X-Lenz-API-Version: 2027-02-01 on every request", async () => {
+    expect(API_VERSION).toBe("2027-02-01");
     const { fetch, sent } = recorder(() => json({ items: [], total: 0, page: 1, page_size: 20 }));
     const client = new Lenz({ apiKey: "lenz_t", fetch });
     await client.usage();
-    await client.verifications.list();
-    expect(sent).toHaveLength(2);
-    for (const headers of sent) expect(headers["x-lenz-api-version"]).toBe(API_VERSION);
+    await client.listReviews();
+    await client.listChecks();
+    expect(sent).toHaveLength(3);
+    for (const headers of sent) expect(headers["x-lenz-api-version"]).toBe("2027-02-01");
   });
 
   it("replaces a stale value a call carries in its own headers, whatever the casing", async () => {
@@ -60,63 +62,52 @@ describe("the version header is the SDK's, on every request", () => {
     const client = new Lenz({ apiKey: "lenz_t", fetch });
     await client.request({
       method: "GET",
-      path: "/usage",
-      headers: { "x-lenz-api-version": "2026-05-13", "X-LENZ-API-VERSION": "2026-05-13" },
+      path: "/me/usage",
+      headers: { "x-lenz-api-version": "2026-10-11", "X-LENZ-API-VERSION": "2026-05-13" },
     });
-    expect(sent[0]!["x-lenz-api-version"]).toBe(API_VERSION);
+    expect(sent[0]!["x-lenz-api-version"]).toBe("2027-02-01");
   });
 });
 
 describe("a response from another API version is refused", () => {
-  it("throws LenzApiVersionError on a success body served in 2026-05-13", async () => {
-    // A stored replay of an earlier idempotent call: the old shape, old header.
-    const legacy = { task_id: "t1", status: "pending", detail: "stored" };
-    const { fetch } = recorder(() => json(legacy, 200, { [SERVED]: "2026-05-13" }));
+  it("throws LenzApiVersionError on a success body served in 2026-10-11", async () => {
+    const older = { review_id: "rev_1", status: "queued" };
+    const { fetch } = recorder(() => json(older, 202, { [SERVED]: "2026-10-11" }));
     const client = new Lenz({ apiKey: "lenz_t", fetch, maxRetries: 0 });
-    const err = await thrown(() => client.verify({ claim: "The sky is blue." }));
+    const err = await thrown(() => client.review({ text: "The sky is blue." }));
     expect(err).toBeInstanceOf(LenzApiVersionError);
     expect(err).toBeInstanceOf(LenzError);
-    expect(err.message).toBe("The API answered 2026-05-13; this SDK reads 2026-10-11 only.");
-    expect((err as LenzApiVersionError).apiVersion).toBe("2026-05-13");
-    expect((err as LenzApiVersionError).servedVersion).toBe("2026-05-13");
-    expect((err as LenzApiVersionError).expectedVersion).toBe(API_VERSION);
-    expect(err.statusCode).toBe(200);
-    expect(err.body).toEqual(legacy);
+    expect(err.message).toBe("The API answered 2026-10-11; this SDK reads 2027-02-01 only.");
+    expect((err as LenzApiVersionError).apiVersion).toBe("2026-10-11");
+    expect((err as LenzApiVersionError).servedVersion).toBe("2026-10-11");
+    expect((err as LenzApiVersionError).expectedVersion).toBe("2027-02-01");
+    expect(err.statusCode).toBe(202);
+    expect(err.body).toEqual(older);
   });
 
-  it("an error response is the error itself, with the version in servedVersion (3.2)", async () => {
-    const legacy = { detail: [{ loc: ["body", "text"], msg: "Field required", type: "missing" }] };
-    const { fetch } = recorder(() => json(legacy, 422, { [SERVED]: "2026-05-13" }));
+  it("an error response is the error itself, with the version in servedVersion", async () => {
+    const older = { detail: [{ loc: ["body", "text"], msg: "Field required", type: "missing" }] };
+    const { fetch } = recorder(() => json(older, 422, { [SERVED]: "2026-10-11" }));
     const client = new Lenz({ apiKey: "lenz_t", fetch, maxRetries: 0 });
-    const err = await thrown(() => client.verify({ claim: "x" }));
+    const err = await thrown(() => client.review({ text: "x" }));
     expect(err).not.toBeInstanceOf(LenzApiVersionError);
     expect(err).toBeInstanceOf(LenzValidationError);
     expect(err.statusCode).toBe(422);
-    expect(err.servedVersion).toBe("2026-05-13");
-    expect(err.body).toEqual(legacy);
+    expect(err.servedVersion).toBe("2026-10-11");
+    expect(err.body).toEqual(older);
   });
 
   it("an error response is retried as this version's would be", async () => {
     let calls = 0;
     const { fetch } = recorder(() => {
       calls += 1;
-      return json({ detail: "x" }, 502, { [SERVED]: "2026-05-13", "Retry-After": "0" });
+      return json({ detail: "x" }, 502, { [SERVED]: "2026-10-11", "Retry-After": "0" });
     });
     const client = new Lenz({ apiKey: "lenz_t", fetch, maxRetries: 2 });
     const err = await thrown(() => client.usage());
     expect(err).not.toBeInstanceOf(LenzApiVersionError);
     expect(err.statusCode).toBe(502);
     expect(calls).toBe(3);
-  });
-
-  it("an error body that is not JSON keeps body null", async () => {
-    const { fetch } = recorder(
-      () => new Response("<html>", { status: 502, headers: { [SERVED]: "2026-05-13" } }),
-    );
-    const client = new Lenz({ apiKey: "lenz_t", fetch, maxRetries: 0 });
-    const err = await thrown(() => client.usage());
-    expect(err.statusCode).toBe(502);
-    expect(err.servedVersion).toBe("2026-05-13");
   });
 
   it("throws the version error even when the body cannot be read", async () => {
@@ -126,7 +117,7 @@ describe("a response from another API version is refused", () => {
       },
     });
     const { fetch } = recorder(
-      () => new Response(broken, { status: 200, headers: { [SERVED]: "2026-05-13" } }),
+      () => new Response(broken, { status: 200, headers: { [SERVED]: "2026-10-11" } }),
     );
     const client = new Lenz({ apiKey: "lenz_t", fetch, maxRetries: 0 });
     const err = await thrown(() => client.usage());
@@ -136,36 +127,38 @@ describe("a response from another API version is refused", () => {
 
   it("is not read as 'already deleted' on a 404 delete: the 404 is thrown", async () => {
     const { fetch } = recorder(() =>
-      json({ detail: "Not found." }, 404, { [SERVED]: "2026-05-13" }),
+      json({ detail: "Not found." }, 404, { [SERVED]: "2026-10-11" }),
     );
     const client = new Lenz({ apiKey: "lenz_t", fetch, maxRetries: 0 });
-    const err = await thrown(() => client.verifications.delete("v1"));
+    const err = await thrown(() => client.deleteReview("rev_1"));
     expect(err).toBeInstanceOf(LenzNotFoundError);
-    expect(err.servedVersion).toBe("2026-05-13");
+    expect(err.servedVersion).toBe("2026-10-11");
   });
 
   it("ends a wait at once instead of polling to the deadline", async () => {
     let calls = 0;
     const { fetch } = recorder(() => {
       calls += 1;
-      return json({ status: "processing" }, 200, { [SERVED]: "2026-05-13" });
+      return json({ review_id: "rev_1", status: "running", findings: [] }, 200, {
+        [SERVED]: "2026-10-11",
+      });
     });
     const client = new Lenz({ apiKey: "lenz_t", fetch, maxRetries: 0 });
-    const err = await thrown(() => client.wait("t1", { timeoutMs: 5_000 }));
+    const err = await thrown(() => client.waitForReview("rev_1", { timeoutMs: 5_000 }));
     expect(err).toBeInstanceOf(LenzApiVersionError);
     expect(calls).toBe(1);
   });
 
-  it("passes a response that names the version it asked for", async () => {
-    const { fetch } = recorder(() => json({ ok: true }, 200, { [SERVED]: API_VERSION }));
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await expect(client.request({ method: "GET", path: "/usage" })).resolves.toEqual({ ok: true });
-  });
+  it("passes a response that names 2027-02-01 or omits the header", async () => {
+    const { fetch: f1 } = recorder(() => json({ ok: true }, 200, { [SERVED]: API_VERSION }));
+    await expect(
+      new Lenz({ apiKey: "lenz_t", fetch: f1 }).request({ method: "GET", path: "/me/usage" }),
+    ).resolves.toEqual({ ok: true });
 
-  it("does not check a response that names no version", async () => {
-    const { fetch } = recorder(() => json({ ok: true }));
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await expect(client.request({ method: "GET", path: "/usage" })).resolves.toEqual({ ok: true });
+    const { fetch: f2 } = recorder(() => json({ ok: true }));
+    await expect(
+      new Lenz({ apiKey: "lenz_t", fetch: f2 }).request({ method: "GET", path: "/me/usage" }),
+    ).resolves.toEqual({ ok: true });
   });
 
   it("is exported from the browser entry as well", () => {

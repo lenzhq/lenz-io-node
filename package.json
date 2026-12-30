@@ -1,6 +1,6 @@
 {
   "name": "lenz-io",
-  "version": "3.0.0",
+  "version": "5.0.0",
   "description": "Official Node SDK for the Lenz Accuracy Verification API — check the facts, figures, and citations in your work",
   "license": "MIT",
   "author": "Lenz <support@lenz.io>",
@@ -80,7 +80,7 @@
     "lint:fix": "eslint --fix . && prettier --write .",
     "pretype": "npm run --silent sync-version",
     "type": "tsc --noEmit && tsc -p tsconfig.examples.json",
-    "regen": "if [ -z \"$LENZ_REPO\" ]; then echo 'Set LENZ_REPO=/path/to/Lenz' >&2; exit 1; fi && cd \"$LENZ_REPO\" && uv run python manage.py emit_openapi --output \"$OLDPWD/openapi.json\" --pretty && cd \"$OLDPWD\" && echo \"Refreshed openapi.json from $LENZ_REPO\"",
+    "regen": "if [ -z \"$LENZ_REPO\" ]; then echo 'Set LENZ_REPO=/path/to/Lenz' >&2; exit 1; fi && cd \"$LENZ_REPO\" && uv run python manage.py emit_openapi --canonical --output \"$OLDPWD/openapi.json\" --pretty && cd \"$OLDPWD\" && echo \"Refreshed openapi.json from $LENZ_REPO\"",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {

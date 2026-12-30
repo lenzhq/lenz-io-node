@@ -27,11 +27,7 @@ async function main(): Promise<void> {
   console.log(`Submitted: ${current.check_id} (${current.status})`);
 
   // 2. Poll GET /checks/{check_id} until terminal.
-  while (
-    current.status === "queued" ||
-    current.status === "running" ||
-    current.status === "verifying"
-  ) {
+  while (current.status === "queued" || current.status === "running") {
     const delayMs = Math.max(2, current.poll_after_seconds ?? 2) * 1000;
     await new Promise((resolve) => setTimeout(resolve, delayMs));
     current = await client.getCheck(current.check_id);

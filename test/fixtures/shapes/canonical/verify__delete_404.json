@@ -1,7 +1,0 @@
-{
-  "status": 404,
-  "body": {
-    "detail": "Not found.",
-    "code": "not_found"
-  }
-}

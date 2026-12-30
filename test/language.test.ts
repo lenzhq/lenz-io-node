@@ -1,21 +1,6 @@
 /**
- * Multi-language SDK behavior — request-body wire format, response
- * parsing, error surfacing, and the byte-identical English regression.
- *
- * Five methods gain an optional `language` field:
- *   verify, verifyAndWait, verifyBatch, assess, extract.
- *
- * The convention (see `src/client.ts` module docstring):
- *   - `language` omitted (or empty) MUST omit the field from the
- *     request body. This is the CRITICAL regression invariant: every
- *     existing English caller's wire format must stay byte-identical.
- *   - `language: "es" | "de" | ...` (any of 12 supported codes) MUST
- *     send `"language": "<code>"` on the wire.
- *   - Response objects populate `.language` from the server's echoed
- *     field; missing field on legacy / mocked payloads is tolerated.
- *
- * Server validation lives in the main repo; the SDK just round-trips
- * the field. We mock 422s to confirm typed errors surface cleanly.
+ * Multi-language SDK behavior across canonical 2027-02-01 methods
+ * (`review`, `extract`, `check`).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,6 +27,7 @@ function makeFetch(responses: Iterable<MockResponse>) {
     if (!next) throw new Error("No more mocked responses");
     const headers = new Headers(next.headers ?? {});
     if (!headers.has("content-type")) headers.set("content-type", "application/json");
+    if (!headers.has("x-lenz-api-version")) headers.set("x-lenz-api-version", "2027-02-01");
     return new Response(next.body === undefined ? null : JSON.stringify(next.body), {
       status: next.status ?? 200,
       headers,
@@ -72,462 +58,137 @@ function bodyOf(calls: FetchCall[], i = 0): Record<string, unknown> {
   return JSON.parse(String(calls[i]!.init.body)) as Record<string, unknown>;
 }
 
-// ─────────────────────────────────────────────── REGRESSION (CRITICAL) ──
-// IRON RULE: omit-language MUST produce a request body with no `language`
-// key. Without this, every existing English customer starts sending an
-// extra key on the wire — silent breaking change.
+const EXTRACT_OK = {
+  status: "ready",
+  statements: [{ statement: "x", positions: null }],
+  language: "en",
+};
+
+const CHECK_OK = {
+  check_id: "chk_1",
+  verifier: "fact",
+  status: "completed",
+  result: "issues_found",
+  created_at: "2027-02-01T00:00:00Z",
+  completed_at: "2027-02-01T00:00:05Z",
+  language: "es",
+  poll_after_seconds: null,
+  credits: { charged: 1 },
+  findings: [
+    {
+      index: 0,
+      verifier: "fact",
+      status: "completed",
+      triage: "fix",
+      statement: "La Tierra es plana",
+      positions: null,
+      verdict: "Contradicted",
+      confidence: "high",
+      rationale: "La Tierra es un esferoide oblato.",
+      suggestion: null,
+      fact: { sources: [], url: null },
+      citation: null,
+      failure: null,
+    },
+  ],
+  failure: null,
+};
 
 describe("omit-language wire-format regression (CRITICAL)", () => {
-  it("verify: no language key when omitted", async () => {
-    const { fetch, calls } = makeFetch([{ body: { task_id: "t", claim_text: "x" } }]);
+  it("review: no language key when omitted", async () => {
+    const { fetch, calls } = makeFetch([
+      { status: 202, body: { review_id: "r1", status: "queued" } },
+    ]);
     const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.verify({ claim: "The earth is flat" });
+    await client.review({ text: "The earth is flat." });
     expect(bodyOf(calls)).not.toHaveProperty("language");
   });
 
-  it("verifyAndWait: no language key on the submit body when omitted", async () => {
+  it("check: no language key when omitted", async () => {
+    const { fetch, calls } = makeFetch([{ body: CHECK_OK }]);
+    const client = new Lenz({ apiKey: "lenz_t", fetch });
+    await client.check({ verifier: "fact", items: ["The earth is flat."] });
+    expect(bodyOf(calls)).not.toHaveProperty("language");
+  });
+
+  it("extract: omits language, focus, and locate when unset, sends explicit locate: false", async () => {
     const { fetch, calls } = makeFetch([
-      { body: { task_id: "t1", claim_text: "x" } },
-      {
-        body: {
-          status: "completed",
-          result: {
-            verification_id: "v1",
-            claim: "x",
-            verdict: "True",
-            confidence: "high",
-          },
-        },
-      },
+      { body: EXTRACT_OK },
+      { body: EXTRACT_OK },
+      { body: EXTRACT_OK },
+      { body: EXTRACT_OK },
     ]);
     const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.verifyAndWait({ claim: "x", timeoutMs: 5000 });
-    // calls[0] is the POST /verify submit.
+    await client.extract({ text: "The earth is flat" });
     expect(bodyOf(calls, 0)).not.toHaveProperty("language");
-  });
+    expect(bodyOf(calls, 0)).not.toHaveProperty("focus");
+    expect(bodyOf(calls, 0)).not.toHaveProperty("locate");
 
-  it("verifyBatch: no language key when omitted", async () => {
-    const { fetch, calls } = makeFetch([{ body: { batch_id: "b", items: [] } }]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.verifyBatch({ claims: [{ text: "a" }, { text: "b" }] });
-    expect(bodyOf(calls)).not.toHaveProperty("language");
-  });
-
-  it("assess: no language key when omitted", async () => {
-    const { fetch, calls } = makeFetch([{ body: { claims: [], error: null } }]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.assess({ text: "x" });
-    expect(bodyOf(calls)).not.toHaveProperty("language");
-  });
-
-  it("extract: no language key when omitted", async () => {
-    const { fetch, calls } = makeFetch([
-      {
-        body: {
-          status: "ready",
-          claim: "x",
-          identified_claims: ["x"],
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.extract({ text: "The earth is flat" });
-    expect(bodyOf(calls)).not.toHaveProperty("language");
-  });
-
-  it("extract: no focus key when omitted", async () => {
-    const { fetch, calls } = makeFetch([
-      {
-        body: {
-          status: "ready",
-          claim: "x",
-          identified_claims: ["x"],
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.extract({ text: "The earth is flat" });
-    expect(bodyOf(calls)).not.toHaveProperty("focus");
-  });
-
-  it("extract: sends focus", async () => {
-    const { fetch, calls } = makeFetch([
-      {
-        body: {
-          status: "ready",
-          claim: "x",
-          identified_claims: ["x"],
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.extract({ text: "x", focus: "market size and competitors" });
-    expect(bodyOf(calls).focus).toBe("market size and competitors");
-  });
-
-  it("extract: sends focus and language together", async () => {
-    const { fetch, calls } = makeFetch([
-      {
-        body: {
-          status: "ready",
-          claim: "x",
-          identified_claims: ["x"],
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.extract({ text: "x", language: "es", focus: "competidores" });
-    expect(bodyOf(calls).language).toBe("es");
-    expect(bodyOf(calls).focus).toBe("competidores");
-  });
-
-  it("extract: does not send an empty focus", async () => {
-    const { fetch, calls } = makeFetch([
-      {
-        body: {
-          status: "ready",
-          claim: "x",
-          identified_claims: ["x"],
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
     await client.extract({ text: "x", focus: "" });
-    expect(bodyOf(calls)).not.toHaveProperty("focus");
-  });
+    expect(bodyOf(calls, 1)).not.toHaveProperty("focus");
 
-  it("extract: no locate key when omitted", async () => {
-    const { fetch, calls } = makeFetch([
-      { body: { status: "ready", claim: "x", identified_claims: ["x"], locations: null } },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.extract({ text: "x" });
-    // Omitted means the server's default governs.
-    expect(bodyOf(calls)).not.toHaveProperty("locate");
-  });
-
-  it("extract: sends locate: true", async () => {
-    const { fetch, calls } = makeFetch([
-      { body: { status: "ready", claim: "x", identified_claims: ["x"], locations: null } },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.extract({ text: "x", locate: true });
-    expect(bodyOf(calls).locate).toBe(true);
-  });
-
-  it("extract: sends an explicit locate: false", async () => {
-    const { fetch, calls } = makeFetch([
-      { body: { status: "ready", claim: "x", identified_claims: ["x"], locations: null } },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
     await client.extract({ text: "x", locate: false });
-    // Unlike an empty focus, false is a value the caller chose: it is sent.
-    expect(bodyOf(calls)).toHaveProperty("locate", false);
-  });
+    expect(bodyOf(calls, 2)).toHaveProperty("locate", false);
 
-  it("extract: sends locate alongside focus and language", async () => {
-    const { fetch, calls } = makeFetch([
-      { body: { status: "ready", claim: "x", identified_claims: ["x"], locations: null } },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
     await client.extract({ text: "x", language: "es", focus: "competidores", locate: true });
-    expect(bodyOf(calls)).toMatchObject({ language: "es", focus: "competidores", locate: true });
+    expect(bodyOf(calls, 3)).toMatchObject({
+      language: "es",
+      focus: "competidores",
+      locate: true,
+    });
   });
 });
 
-// ─────────────────────────────────────────────── HAPPY PATH ──
-
-describe("explicit language wire format", () => {
-  it("verify: sends language when set", async () => {
-    const { fetch, calls } = makeFetch([{ body: { task_id: "t", claim_text: "x" } }]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.verify({ claim: "x", language: "es" });
-    expect(bodyOf(calls).language).toBe("es");
-  });
-
-  it("verifyAndWait: forwards language to submit and surfaces it on the result", async () => {
+describe("explicit language and language: auto wire format", () => {
+  it("review, check, and extract send explicit language codes and auto unchanged", async () => {
     const { fetch, calls } = makeFetch([
-      { body: { task_id: "t1", claim_text: "x" } },
-      {
-        body: {
-          status: "completed",
-          result: {
-            verification_id: "v1",
-            claim: "La Tierra es plana",
-            verdict: "False",
-            confidence: "high",
-            language: "es",
-          },
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const v = await client.verifyAndWait({ claim: "x", language: "es", timeoutMs: 5000 });
-    expect(bodyOf(calls, 0).language).toBe("es");
-    expect(v.language).toBe("es");
-    expect(v.verdict).toBe("False"); // enum stays English
-  });
-
-  it("verifyBatch: batch-wide language landed at top of body", async () => {
-    const { fetch, calls } = makeFetch([{ body: { batch_id: "b", items: [] } }]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.verifyBatch({
-      claims: [{ text: "a" }, { text: "b" }],
-      language: "de",
-    });
-    expect(bodyOf(calls).language).toBe("de");
-  });
-
-  it("verifyBatch: per-item language overrides batch default", async () => {
-    const { fetch, calls } = makeFetch([{ body: { batch_id: "b", items: [] } }]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.verifyBatch({
-      claims: [
-        { text: "a", language: "es" },
-        { text: "b", language: "de" },
-      ],
-    });
-    const body = bodyOf(calls);
-    expect(body).not.toHaveProperty("language");
-    expect(body.claims).toMatchObject([
-      { text: "a", language: "es" },
-      { text: "b", language: "de" },
-    ]);
-  });
-
-  it("verifyBatch: mixed default + per-item override both reach the wire", async () => {
-    const { fetch, calls } = makeFetch([{ body: { batch_id: "b", items: [] } }]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.verifyBatch({
-      claims: [{ text: "a" }, { text: "b", language: "de" }],
-      language: "es",
-    });
-    const body = bodyOf(calls);
-    expect(body.language).toBe("es");
-    const claims = body.claims as Array<Record<string, unknown>>;
-    expect(claims[1]!.language).toBe("de");
-  });
-
-  it("assess: sends language", async () => {
-    const { fetch, calls } = makeFetch([{ body: { claims: [], error: null } }]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.assess({ text: "x", language: "es" });
-    expect(bodyOf(calls).language).toBe("es");
-  });
-
-  it("extract: sends language", async () => {
-    const { fetch, calls } = makeFetch([
+      { status: 202, body: { review_id: "r1", status: "queued" } },
+      { status: 202, body: { review_id: "r2", status: "queued" } },
+      { body: CHECK_OK },
+      { body: { ...CHECK_OK, language: "de" } },
       {
         body: {
           status: "ready",
-          claim: "x",
-          identified_claims: ["x"],
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.extract({ text: "x", language: "es" });
-    expect(bodyOf(calls).language).toBe("es");
-  });
-
-  it("extract: sends language auto unchanged", async () => {
-    const { fetch, calls } = makeFetch([
-      { body: { status: "ready", claims: [{ claim: "x", positions: null }], language: "de" } },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.extract({ text: "x", language: "auto" });
-    expect(bodyOf(calls).language).toBe("auto");
-  });
-
-  it("extract: the result carries the language the claims are written in", async () => {
-    const { fetch } = makeFetch([
-      {
-        body: {
-          status: "ready",
-          claims: [{ claim: "Die Erde ist rund.", positions: null }],
+          statements: [{ statement: "Die Erde ist rund.", positions: null }],
           language: "de",
         },
       },
     ]);
     const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const out = await client.extract({ text: "Die Erde ist rund.", language: "auto" });
-    expect(out.language).toBe("de");
-  });
 
-  it("extract: a body without language (an older replay) reads undefined", async () => {
-    const { fetch } = makeFetch([
-      { body: { status: "ready", claims: [{ claim: "x", positions: null }] } },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const out = await client.extract({ text: "x" });
-    expect(out.language).toBeUndefined();
-    expect(out.claims).toHaveLength(1);
-  });
-
-  it("extract: language also passes through a 2026-05-13 shaped body", async () => {
-    const { fetch } = makeFetch([
-      { body: { status: "ready", claim: "x", identified_claims: [], language: "fr" } },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const out = await client.extract({ text: "x" });
-    expect(out.language).toBe("fr");
-  });
-});
-
-describe('language: "auto" wire format', () => {
-  it("verify: sends auto unchanged", async () => {
-    const { fetch, calls } = makeFetch([{ body: { task_id: "t", claim_text: "x" } }]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.verify({ claim: "Die Erde ist flach", language: "auto" });
-    expect(bodyOf(calls).language).toBe("auto");
-  });
-
-  it("verifyAndWait: sends auto on the submit body", async () => {
-    const { fetch, calls } = makeFetch([
-      { body: { task_id: "t1", claim_text: "x" } },
-      {
-        body: {
-          status: "completed",
-          result: {
-            verification_id: "v1",
-            claim: "Die Erde ist flach",
-            verdict: "False",
-            confidence: "high",
-            language: "de",
-          },
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const v = await client.verifyAndWait({
-      claim: "Die Erde ist flach",
-      language: "auto",
-      timeoutMs: 5000,
+    await client.review({ text: "La Tierra es plana", language: "es" });
+    await client.review({ text: "Die Erde ist flach", language: "auto" });
+    const c1 = await client.checkAndWait({
+      verifier: "fact",
+      items: ["La Tierra es plana"],
+      language: "es",
     });
-    expect(bodyOf(calls, 0).language).toBe("auto");
-    expect(v.language).toBe("de");
-  });
+    const c2 = await client.checkAndWait({
+      verifier: "fact",
+      items: ["Die Erde ist flach"],
+      language: "auto",
+    });
+    const ext = await client.extract({ text: "Die Erde ist rund.", language: "auto" });
 
-  it("assess: sends auto unchanged, single text and claims list", async () => {
-    const { fetch, calls } = makeFetch([
-      { body: { claims: [], error: null } },
-      { body: { claims: [], error: null } },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.assess({ text: "Die Erde ist flach", language: "auto" });
-    await client.assess({ claims: ["Die Erde ist flach", "Wasser ist nass"], language: "auto" });
-    expect(bodyOf(calls, 0).language).toBe("auto");
+    expect(bodyOf(calls, 0).language).toBe("es");
     expect(bodyOf(calls, 1).language).toBe("auto");
-  });
-});
-
-// ─────────────────────────────────────────────── ERROR PATH ──
-
-describe("invalid language code", () => {
-  it("assess: 422 surfaces as typed LenzError with status", async () => {
-    const { fetch } = makeFetch([
-      {
-        status: 422,
-        body: {
-          detail: "Unsupported language code 'xx'. Supported: en, es, de, fr, ...",
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await expect(client.assess({ text: "x", language: "xx" })).rejects.toBeInstanceOf(LenzError);
-  });
-});
-
-// ─────────────────────────────────────────────── RESPONSE PARSING ──
-
-describe("response parsing", () => {
-  it("verifications.get: parses explicit language", async () => {
-    const { fetch } = makeFetch([
-      {
-        body: {
-          verification_id: "v1",
-          claim: "La Tierra es plana",
-          verdict: "False",
-          confidence: "high",
-          language: "es",
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const v = await client.verifications.get("v1");
-    expect(v.language).toBe("es");
-    expect(v.verdict).toBe("False");
+    expect(bodyOf(calls, 2).language).toBe("es");
+    expect(c1.language).toBe("es");
+    expect(c1.findings[0]?.verdict).toBe("Contradicted");
+    expect(bodyOf(calls, 3).language).toBe("auto");
+    expect(c2.language).toBe("de");
+    expect(bodyOf(calls, 4).language).toBe("auto");
+    expect(ext.language).toBe("de");
+    expect(ext.statements).toHaveLength(1);
   });
 
-  it("verifications.get: legacy payload without language deserializes (language undefined)", async () => {
+  it("422 unsupported language surfaces as typed LenzError", async () => {
     const { fetch } = makeFetch([
-      {
-        body: {
-          verification_id: "v1",
-          claim: "x",
-          verdict: "True",
-          confidence: "high",
-        },
-      },
+      { status: 422, body: { code: "unsupported_language", detail: "Unsupported language 'xx'." } },
     ]);
     const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const v = await client.verifications.get("v1");
-    // Mirror Python: the field is optional (`?`) on the TS type. Legacy
-    // payload simply has it `undefined`. Callers MUST default to 'en' if
-    // they want a non-undefined value.
-    expect(v.language).toBeUndefined();
-    expect(v.verdict).toBe("True");
-  });
-
-  it("verifications.list: parses language on list items", async () => {
-    const { fetch } = makeFetch([
-      {
-        body: {
-          items: [
-            {
-              verification_id: "v1",
-              claim: "a",
-              verdict: "True",
-              language: "fr",
-            },
-          ],
-          total: 1,
-          page: 1,
-          page_size: 20,
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const page = await client.verifications.list();
-    expect(page.items[0]!.language).toBe("fr");
-  });
-
-  it("assess: parses language on each AssessClaim", async () => {
-    const { fetch } = makeFetch([
-      {
-        body: {
-          claims: [{ claim: "x", verdict: "False", confidence: "high", language: "de" }],
-          error: null,
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const out = await client.assess({ text: "x", language: "de" });
-    expect(out.claims[0]!.language).toBe("de");
-    expect(out.claims[0]!.verdict).toBe("False");
-  });
-
-  it("assess: legacy payload without language is tolerated", async () => {
-    const { fetch } = makeFetch([
-      {
-        body: {
-          claims: [{ claim: "x", verdict: "True", confidence: "high" }],
-          error: null,
-        },
-      },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    const out = await client.assess({ text: "x" });
-    expect(out.claims[0]!.language).toBeUndefined();
+    await expect(
+      client.check({ verifier: "fact", items: ["x"], language: "xx" }),
+    ).rejects.toBeInstanceOf(LenzError);
   });
 });

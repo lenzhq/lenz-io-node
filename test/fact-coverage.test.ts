@@ -4,7 +4,7 @@ import { Lenz, type Coverage, type FactFindingDetail, type Finding } from "../sr
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json", "x-lenz-api-version": "2026-10-11" },
+    headers: { "content-type": "application/json", "x-lenz-api-version": "2027-02-01" },
   });
 }
 
@@ -13,7 +13,7 @@ const COVERED: Coverage = {
   reasons: [],
   certificate_id: "cert_123",
   certificate_url: "https://lenz.io/certificates/cert_123",
-  as_of: "2026-12-05T10:00:00Z",
+  as_of: "2027-02-05T10:00:00Z",
   currency: "EUR",
   cap: 10000,
   aggregate: 500000,
@@ -25,10 +25,10 @@ function factFinding(fact: Record<string, unknown>): Record<string, unknown> {
     index: 0,
     verifier: "fact",
     status: "completed",
-    is_issue: false,
+    triage: "ok",
     statement: "The EU AI Act entered into force on 1 August 2024.",
     positions: [],
-    verdict: "Accurate",
+    verdict: "Supported",
     confidence: "high",
     rationale: "Regulation (EU) 2024/1689 entered into force on 1 August 2024.",
     suggestion: null,
@@ -43,9 +43,9 @@ function checkBody(finding: Record<string, unknown>): Record<string, unknown> {
     check_id: "chk_cov",
     verifier: "fact",
     status: "completed",
-    outcome: "clean",
-    created_at: "2026-12-05T10:00:00Z",
-    completed_at: "2026-12-05T10:00:20Z",
+    result: "clean",
+    created_at: "2027-02-05T10:00:00Z",
+    completed_at: "2027-02-05T10:00:20Z",
     language: "en",
     poll_after_seconds: null,
     credits: { charged: 1 },
@@ -105,7 +105,7 @@ describe("Finding.fact.coverage", () => {
     expect(res.findings[0]?.fact?.coverage).toBeNull();
   });
 
-  it("leaves coverage absent when an older server omits it", async () => {
+  it("leaves coverage absent when omitted", async () => {
     const client = clientReturning(checkBody(factFinding({ sources: [], url: null })));
     const res = await client.getCheck("chk_cov");
     expect(res.findings[0]?.fact).not.toBeNull();
@@ -116,11 +116,10 @@ describe("Finding.fact.coverage", () => {
   it("passes coverage through on review findings", async () => {
     const client = clientReturning({
       review_id: "rev_cov",
-      view: "full",
       status: "completed",
-      outcome: "clean",
-      created_at: "2026-12-05T10:00:00Z",
-      completed_at: "2026-12-05T10:02:00Z",
+      result: "clean",
+      created_at: "2027-02-05T10:00:00Z",
+      completed_at: "2027-02-05T10:02:00Z",
       language: "en",
       credits: { charged: 1 },
       poll_after_seconds: null,
@@ -134,8 +133,8 @@ describe("Finding.fact.coverage", () => {
   });
 });
 
-describe("usage() with 1-action-1-check canonical 2026-10-11 payload", () => {
-  const usage20261011 = {
+describe("usage() with 1-action-1-check canonical 2027-02-01 payload", () => {
+  const usage20270201 = {
     plan: "pro",
     plan_label: "Pro",
     credits: {
@@ -143,12 +142,15 @@ describe("usage() with 1-action-1-check canonical 2026-10-11 payload", () => {
       used: 15,
       remaining: 1185,
       extra: 120,
-      resets_at: "2027-01-01T00:00:00+00:00",
+      resets_at: "2027-03-01T00:00:00+00:00",
     },
     costs: {
-      verify: 1,
-      assess: 1,
+      fact: 1,
       citation: 1,
+      math: 1,
+      visual: 1,
+      logic: 1,
+      reference: 1,
       extract: 1,
     },
     extract: {
@@ -159,29 +161,15 @@ describe("usage() with 1-action-1-check canonical 2026-10-11 payload", () => {
     has_webhook_secret: true,
   };
 
-  it("projects 1-check capabilities 1-to-1 and fills empty cost_options under legacyAliases: true", async () => {
-    const client = clientReturning(usage20261011);
+  it("returns exact canonical wire body without legacy projections or cost_options", async () => {
+    const client = clientReturning(usage20270201);
     const u = await client.usage();
     expect(u.credits.remaining).toBe(1185);
-    expect(u.costs["verify"]).toBe(1);
+    expect(u.credits.extra).toBe(120);
+    expect(u.costs["fact"]).toBe(1);
     expect(u.costs["extract"]).toBe(1);
-    expect(u.cost_options).toEqual({});
-    expect(u.verify.remaining).toBe(1185);
-    expect(u.verify.bonus).toBe(120);
-    expect(u.assess.remaining).toBe(1185);
-    expect((u as unknown as Record<string, unknown>)["ask"]).toBeUndefined();
-  });
-
-  it("returns exact canonical wire body without cost_options under legacyAliases: false", async () => {
-    const client = new Lenz({
-      apiKey: "lenz_test",
-      legacyAliases: false,
-      fetch: async () => jsonResponse(usage20261011),
-    });
-    const u = await client.usage();
-    expect(u.credits.remaining).toBe(1185);
-    expect(u.costs).toEqual({ verify: 1, assess: 1, citation: 1, extract: 1 });
     expect((u as unknown as Record<string, unknown>)["cost_options"]).toBeUndefined();
     expect((u as unknown as Record<string, unknown>)["verify"]).toBeUndefined();
+    expect((u as unknown as Record<string, unknown>)["quota_resets_at"]).toBeUndefined();
   });
 });

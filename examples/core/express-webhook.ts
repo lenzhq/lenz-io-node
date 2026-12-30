@@ -2,7 +2,7 @@
  * Receive Lenz webhook events in an Express app.
  *
  * Lenz POSTs HMAC-signed payloads to your `webhook_url` when a review, a review
- * continuation, a check, a verification, or a warranty timestamp completes. This
+ * continuation, a check, or a warranty certificate event completes. This
  * handler verifies the signature, parses the payload into a typed event, and
  * dispatches per event type.
  *
@@ -11,8 +11,8 @@
  *   npx tsx examples/core/express-webhook.ts
  *
  * Point your API key's default webhook URL at https://<your-host>/lenz-webhook
- * on /api-credentials, or pass `webhookUrl` on individual `review()`, `check()`,
- * or `verify()` calls. A continuation reports to its original review's URL.
+ * on /api-credentials, or pass `webhookUrl` on individual `review()` or
+ * `check()` calls. A continuation reports to its original review's URL.
  */
 
 import express from "express";
@@ -81,25 +81,6 @@ app.post("/lenz-webhook", express.raw({ type: "application/json" }), (req, res) 
   } else if (isEvent(event, "certificate.withdrawn")) {
     console.warn(
       `Certificate withdrawn: ${event.certificateId ?? event.coverage.certificate_id} (status ${event.coverage.status})`,
-    );
-  } else if (isEvent(event, "verification.completed")) {
-    const r = event.verification.result;
-    console.log(
-      `Completed: ${event.verificationId} -> ${r.verdict} (lenz_score ${r.lenz_score}, confidence ${r.confidence})`,
-    );
-  } else if (isEvent(event, "verification.needs_input")) {
-    console.log(`Needs input on ${event.taskId}: ${event.verification.reason}`);
-  } else if (isEvent(event, "verification.failed")) {
-    console.warn(`Verification failed: ${event.taskId} (${event.failure?.code})`);
-  } else if (isEvent(event, "verification.cancelled")) {
-    console.warn(`Verification cancelled: ${event.taskId}`);
-  } else if (
-    isEvent(event, "citecheck.completed") ||
-    isEvent(event, "citecheck.failed") ||
-    isEvent(event, "citecheck.cancelled")
-  ) {
-    console.log(
-      `Citation check ${event.citecheckId} ${event.citecheck.status}: ${event.citecheck.citation_issues.length} issue(s)`,
     );
   } else {
     // An event you do not recognise: ignore it. New kinds are added without

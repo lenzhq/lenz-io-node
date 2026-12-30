@@ -32,15 +32,13 @@ function makeFetch(responses: Iterable<MockResponse>) {
 
 const SAMPLE_CLAIMS = {
   status: "ready",
-  claim: "Revenue grew 20% in 2025.",
-  claims: [
+  statements: [
     {
-      claim: "Revenue grew 20% in 2025.",
-      text: "Revenue grew 20% in 2025.",
+      statement: "Revenue grew 20% in 2025.",
+      positions: null,
     },
   ],
-  identified_claims: ["Revenue grew 20% in 2025."],
-  original_input: "",
+  language: "en",
 };
 
 describe("extractFile()", () => {
@@ -205,7 +203,7 @@ describe("extractFile()", () => {
         const client = new Lenz({ apiKey: "lenz_t", fetch });
         const res = await client.extractFile(new Uint8Array([1, 2, 3]), { filename });
         expect(res.status).toBe("ready");
-        expect(res.identified_claims).toEqual(["Revenue grew 20% in 2025."]);
+        expect(res.statements.map((s) => s.statement)).toEqual(["Revenue grew 20% in 2025."]);
         expect(calls).toHaveLength(1);
         expect(calls[0]!.url).toBe("https://lenz.io/api/v1/extract/file");
         expect(calls[0]!.init.method).toBe("POST");
@@ -396,25 +394,17 @@ describe("extractFile()", () => {
     });
   });
 
-  describe("response normalization and locate", () => {
-    it("normalizes locations with start/end null when locate is true", async () => {
+  describe("response positions when locate is true", () => {
+    it("preserves positions with start/end null when locate is true", async () => {
       const responseWithLocations = {
         status: "ready",
-        claim: "Revenue grew 20%.",
-        claims: [
+        statements: [
           {
-            claim: "Revenue grew 20%.",
-            text: "Revenue grew 20%.",
+            statement: "Revenue grew 20%.",
             positions: [{ start: null, end: null, text: "Revenue grew 20%." }],
           },
         ],
-        identified_claims: ["Revenue grew 20%."],
-        locations: [
-          {
-            claim: "Revenue grew 20%.",
-            positions: [{ start: null, end: null, text: "Revenue grew 20%." }],
-          },
-        ],
+        language: "en",
       };
       const { fetch } = makeFetch([{ status: 200, body: responseWithLocations }]);
       const client = new Lenz({ apiKey: "lenz_t", fetch });
@@ -422,10 +412,9 @@ describe("extractFile()", () => {
         filename: "test.pdf",
         locate: true,
       });
-      expect(res.locations).toBeDefined();
-      expect(res.locations?.[0]?.positions?.[0]?.start).toBeNull();
-      expect(res.locations?.[0]?.positions?.[0]?.end).toBeNull();
-      expect(res.locations?.[0]?.positions?.[0]?.text).toBe("Revenue grew 20%.");
+      expect(res.statements[0]?.positions?.[0]?.start).toBeNull();
+      expect(res.statements[0]?.positions?.[0]?.end).toBeNull();
+      expect(res.statements[0]?.positions?.[0]?.text).toBe("Revenue grew 20%.");
     });
   });
 

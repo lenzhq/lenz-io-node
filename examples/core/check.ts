@@ -51,7 +51,7 @@ async function main(): Promise<void> {
           continue;
         }
         const flagged = isFlagged(f);
-        const tag = (f.triage ?? (flagged ? "issue" : "ok")).toUpperCase();
+        const tag = (f.triage ?? "not_checked").toUpperCase();
         console.log(`  [${tag}] ${f.verdict} (${f.confidence}): ${f.statement}`);
         if (f.rationale) console.log(`    ${f.rationale}`);
         if (flagged && f.suggestion?.rewrite) {
