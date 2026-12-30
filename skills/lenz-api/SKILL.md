@@ -23,14 +23,14 @@ Lenz checks the facts, figures, and citations in your work so you can sign off o
 
 Both `/review` and `/check` emit the same unified `Finding` shape (`item_id`, `index`, `verifier`, `status`, `triage`, `statement`, `positions`, `verdict`, `confidence`, `rationale`, `suggestion`, `fact`, `citation`, `math`, `visual`, `failure`) using one verdict scale across **all six verifiers**:
 
-| Verdict                 | Triage (1-to-1) | Meaning                                                                                                                          |
-| ----------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `Supported`             | `ok`            | Supported by primary evidence or the cited source.                                                                               |
-| `Partly supported`      | `review`        | Partly supported or missing material qualification; review before publishing.                                                    |
-| `Insufficient evidence` | `review`        | No public or cited record settles the statement (including citation `not_in_source`, `page_not_found`, `doi_not_found`).         |
-| `Partly contradicted`   | `fix`           | Partially contradicted or materially inaccurate (including citation `metadata_mismatch`); fix before publishing.                 |
-| `Contradicted`          | `fix`           | Directly contradicted by primary evidence or the cited source (including citation `quote_not_in_source`); fix before publishing. |
-| `Not checked`           | `not_checked`   | Could not be checked (e.g. blocked or unreadable source).                                                                        |
+| Verdict                 | Triage (1-to-1) | Meaning                                                                                                                                                             |
+| ----------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Supported`             | `ok`            | Supported by primary evidence or the cited source.                                                                                                                  |
+| `Partly supported`      | `review`        | Partly supported or missing material qualification; review before publishing.                                                                                       |
+| `Insufficient evidence` | `review`        | No public or cited record settles the statement (including citation `not_in_source`).                                                                               |
+| `Partly contradicted`   | `fix`           | Partially contradicted or materially inaccurate (including citation `metadata_mismatch`); fix before publishing.                                                    |
+| `Contradicted`          | `fix`           | Directly contradicted by primary evidence or the cited source (including citation `quote_not_in_source`, `page_not_found`, `doi_not_found`); fix before publishing. |
+| `Not checked`           | `not_checked`   | Could not be checked (e.g. blocked or unreadable source).                                                                                                           |
 
 Verifiers:
 
@@ -223,7 +223,7 @@ Usage is metered in **checks** (`1 action = 1 check`; wire JSON keeps the field 
    - `triage` maps 1-to-1 from `verdict`: `Supported` → `ok`, `Partly supported` / `Insufficient evidence` → `review`, `Partly contradicted` / `Contradicted` → `fix`, `Not checked` → `not_checked`.
    - Failed items (`status: "failed"`, e.g. `failure.code === "no_checkable_claim"`) cost 0 checks.
 2. **`"Insufficient evidence"`**:
-   - Returned when no public or cited record settles the statement (`triage: "review"`, including citation `not_in_source`, `page_not_found`, and `doi_not_found`). It is neither confirmed nor refuted — never treat `"Insufficient evidence"` as `"Contradicted"`.
+   - Returned when no public or cited record settles the statement (`triage: "review"`, including citation `not_in_source`). It is neither confirmed nor refuted — never treat `"Insufficient evidence"` as `"Contradicted"` (whereas nonexistent targets like `page_not_found` and `doi_not_found` map to `"Contradicted"`).
 3. **Languages & Offsets**:
    - 39 ISO 639-1 languages are supported. Pass `language: "auto"` on `review`, `extract`, or `check` to write prose in the input's language while keeping verdict enums in English.
    - Character offsets (`positions`, `suggestion.edits`) are Unicode code points (`Array.from(text).slice(start, end).join("")`), not UTF-16 code units.

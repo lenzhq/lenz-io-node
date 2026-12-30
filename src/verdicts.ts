@@ -38,7 +38,7 @@ export function triageForVerdict(verdict: string | null | undefined): FindingTri
 /**
  * `true` when the finding completed with `verdict: "Insufficient evidence"`:
  * no public or cited record settles the statement (including citation
- * `not_in_source`, `page_not_found`, and `doi_not_found`).
+ * `not_in_source`).
  */
 export function isInsufficientEvidence(v: { verdict?: string | null } | null | undefined): boolean {
   return v?.verdict === "Insufficient evidence";

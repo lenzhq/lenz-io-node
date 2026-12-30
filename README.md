@@ -305,14 +305,14 @@ Repeated checks of the same statement on your account hit your per-account verdi
 
 Every verifier (`fact`, `citation`, `math`, `visual`, `logic`, `reference`) returns the same six verdict values with a deterministic 1-to-1 triage mapping (also exported via `VERDICT_TRIAGE`, `triageForVerdict()`, `isFlagged()`, and `isInsufficientEvidence()`):
 
-| Verdict                 | Triage        | Meaning                                                                                                                          |
-| ----------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `Supported`             | `ok`          | Evidence / cited source supports the statement.                                                                                  |
-| `Partly supported`      | `review`      | Partly supported or requires qualification; review before publishing.                                                            |
-| `Insufficient evidence` | `review`      | No public or cited record settles the statement (including citation `not_in_source`, `page_not_found`, `doi_not_found`).         |
-| `Partly contradicted`   | `fix`         | Materially inaccurate or partially contradicted by evidence (including citation `metadata_mismatch`); fix before publishing.     |
-| `Contradicted`          | `fix`         | Directly contradicted by primary evidence or the cited source (including citation `quote_not_in_source`); fix before publishing. |
-| `Not checked`           | `not_checked` | Could not be checked (e.g. blocked or unreadable source).                                                                        |
+| Verdict                 | Triage        | Meaning                                                                                                                                                             |
+| ----------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Supported`             | `ok`          | Evidence / cited source supports the statement.                                                                                                                     |
+| `Partly supported`      | `review`      | Partly supported or requires qualification; review before publishing.                                                                                               |
+| `Insufficient evidence` | `review`      | No public or cited record settles the statement (including citation `not_in_source`).                                                                               |
+| `Partly contradicted`   | `fix`         | Materially inaccurate or partially contradicted by evidence (including citation `metadata_mismatch`); fix before publishing.                                        |
+| `Contradicted`          | `fix`         | Directly contradicted by primary evidence or the cited source (including citation `quote_not_in_source`, `page_not_found`, `doi_not_found`); fix before publishing. |
+| `Not checked`           | `not_checked` | Could not be checked (e.g. blocked or unreadable source).                                                                                                           |
 
 Run-level `result`: `incomplete` (any finding failed) → `issues_found` (`triage.fix > 0`) → `needs_review` (`triage.review > 0`) → `clean` (`triage.ok > 0`) → `unchecked` (nothing checked).
 

@@ -332,9 +332,9 @@ export interface WaitOptions {
  *
  * - `"Supported"` → `triage: "ok"`
  * - `"Partly supported"` → `triage: "review"`
- * - `"Insufficient evidence"` → `triage: "review"` (includes citation `not_in_source`, `page_not_found`, `doi_not_found`)
+ * - `"Insufficient evidence"` → `triage: "review"` (includes citation `not_in_source`)
  * - `"Partly contradicted"` → `triage: "fix"` (includes citation `metadata_mismatch`)
- * - `"Contradicted"` → `triage: "fix"` (includes citation `quote_not_in_source`)
+ * - `"Contradicted"` → `triage: "fix"` (includes citation `quote_not_in_source`, `page_not_found`, `doi_not_found`)
  * - `"Not checked"` → `triage: "not_checked"`
  */
 export type Verdict =
