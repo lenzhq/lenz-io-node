@@ -4,7 +4,7 @@ All notable changes to this SDK are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
-## [5.0.0] - 2027-02-01
+## [5.0.0] - 2026-12-30
 
 ### Breaking Changes
 
