@@ -8,8 +8,8 @@
  *   export LENZ_WEBHOOK_SECRET=whsec_...
  *
  * Point your API key's default webhook URL at https://<your-host>/api/lenz-webhook
- * on /api-credentials, or pass `webhookUrl` on individual `review()`, `check()`,
- * or `verify()` calls.
+ * on /api-credentials, or pass `webhookUrl` on individual `review()` or
+ * `check()` calls.
  *
  * Next.js route handlers take and return the standard `Request` / `Response`,
  * so this file needs no import from `next`.
@@ -53,11 +53,6 @@ export async function POST(request: Request): Promise<Response> {
     console.log(`Certificate timestamped: ${event.certificateId ?? event.coverage.certificate_id}`);
   } else if (isEvent(event, "certificate.withdrawn")) {
     console.warn(`Certificate withdrawn: ${event.certificateId ?? event.coverage.certificate_id}`);
-  } else if (isEvent(event, "verification.completed")) {
-    const r = event.verification.result;
-    console.log(`Completed: ${event.verificationId} -> ${r.verdict} (lenz_score ${r.lenz_score})`);
-  } else if (isEvent(event, "verification.failed")) {
-    console.warn(`Verification failed: ${event.taskId} (${event.failure?.code})`);
   } else {
     // An event you do not handle: acknowledge it. New kinds are added without
     // a major release.

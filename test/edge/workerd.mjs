@@ -31,8 +31,8 @@ export default {
       return Response.json({
         ok: true,
         event: event.event,
-        taskId: event.taskId,
-        narrowed: isEvent(event, "verification.completed"),
+        eventId: event.eventId,
+        narrowed: isEvent(event, "review.completed"),
         hasProcess: typeof process !== "undefined",
       });
     } catch (e) {

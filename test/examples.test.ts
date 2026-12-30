@@ -3,14 +3,12 @@
  *
  * 1. Examples never send a claim they do not have (`claim: x.claim ?? ""`).
  * 2. All examples compile cleanly under `tsconfig.examples.json`.
- * 3. Canonical examples (everything under `examples/` outside the explicit
- *    `LEGACY_EXAMPLES` allowlist) and canonical `README.md` TypeScript code
- *    blocks use zero deprecated endpoints (`assess`, `verify*`, `citecheck*`)
- *    or deprecated properties (`outcome`, `is_issue`, `summary`,
- *    `maxCitations`, `more_claims`, `more_citations`).
+ * 3. Every example under `examples/`, canonical `README.md` code blocks,
+ *    `skills/lenz-api/SKILL.md`, and `context7.json` use zero deprecated
+ *    endpoints, deprecated properties, or pre-2027-02-01 verdict labels.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,12 +19,8 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const EXAMPLES_DIR = join(REPO_ROOT, "examples");
 const CORE_EXAMPLES_DIR = join(EXAMPLES_DIR, "core");
 const README_PATH = join(REPO_ROOT, "README.md");
-
-/**
- * Dedicated legacy examples that intentionally demonstrate deprecated endpoints.
- * Paths are POSIX-style relative to `examples/`.
- */
-const LEGACY_EXAMPLES = new Set<string>(["core/verify-batch.ts"]);
+const SKILL_PATH = join(REPO_ROOT, "skills", "lenz-api", "SKILL.md");
+const CONTEXT7_PATH = join(REPO_ROOT, "context7.json");
 
 const DEPRECATED_ENDPOINTS = new Set<string>([
   "assess",
@@ -47,6 +41,7 @@ const DEPRECATED_PROPERTIES = new Set<string>([
   "is_issue",
   "summary",
   "maxCitations",
+  "max_citations",
   "maxAssessments",
   "maxVerifications",
   "escalate",
@@ -55,7 +50,25 @@ const DEPRECATED_PROPERTIES = new Set<string>([
   "more_citations",
   "suggestRewrite",
   "suggest_rewrite",
+  "review_index",
+  "reviewIndex",
+  "claims",
+  "citations",
+  "citation_issues",
+  "citation_failures",
+  "allow_without_supplied",
+  "allowWithoutSupplied",
+  "view",
 ]);
+
+const LEGACY_VERDICT_PATTERNS: readonly RegExp[] = [
+  /\bNo Public Record\b/,
+  /\bMostly accurate\b/,
+  /\bMostly inaccurate\b/,
+  /`Inaccurate`|["']Inaccurate["']/,
+  /`Unsupported`|["']Unsupported["']/,
+  /`No evidence`|["']No evidence["']/,
+];
 
 const CANONICAL_README_SECTIONS = new Set<string>([
   "First call",
@@ -219,9 +232,6 @@ function extractCanonicalReadmeTsBlocks(
 }
 
 const ALL_EXAMPLE_FILES = walkTsFiles(EXAMPLES_DIR);
-const CANONICAL_EXAMPLE_FILES = ALL_EXAMPLE_FILES.filter(
-  (file) => !LEGACY_EXAMPLES.has(toPosixRelative(EXAMPLES_DIR, file)),
-);
 
 it.each(readdirSync(CORE_EXAMPLES_DIR).filter((f) => f.endsWith(".ts")))(
   "%s never sends an empty claim",
@@ -232,13 +242,6 @@ it.each(readdirSync(CORE_EXAMPLES_DIR).filter((f) => f.endsWith(".ts")))(
 );
 
 describe("canonical examples deprecation ratchet", () => {
-  it("keeps the legacy examples allowlist in sync with files on disk", () => {
-    for (const rel of LEGACY_EXAMPLES) {
-      expect(existsSync(join(EXAMPLES_DIR, rel)), `stale allowlist entry: ${rel}`).toBe(true);
-    }
-    expect(CANONICAL_EXAMPLE_FILES.length).toBeGreaterThan(0);
-  });
-
   it("compiles all examples cleanly under tsconfig.examples.json", () => {
     const configPath = join(REPO_ROOT, "tsconfig.examples.json");
     const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -260,11 +263,14 @@ describe("canonical examples deprecation ratchet", () => {
     expect(formatted).toEqual([]);
   }, 30_000);
 
-  it.each(CANONICAL_EXAMPLE_FILES.map((file) => [toPosixRelative(EXAMPLES_DIR, file), file]))(
-    "examples/%s uses zero deprecated endpoints or properties",
+  it.each(ALL_EXAMPLE_FILES.map((file) => [toPosixRelative(EXAMPLES_DIR, file), file]))(
+    "examples/%s uses zero deprecated endpoints, properties, or legacy verdicts",
     (relPath, fullPath) => {
       const sourceText = readFileSync(fullPath, "utf-8");
       expect(findDeprecatedUsages(sourceText, `examples/${relPath}`)).toEqual([]);
+      for (const re of LEGACY_VERDICT_PATTERNS) {
+        expect(sourceText, `examples/${relPath} matched legacy verdict ${re}`).not.toMatch(re);
+      }
     },
   );
 
@@ -283,5 +289,22 @@ describe("canonical examples deprecation ratchet", () => {
       findDeprecatedUsages(block.code, `README.md[${block.section}#${idx + 1}]`),
     );
     expect(violations).toEqual([]);
+  });
+
+  it("README.md, SKILL.md, and context7.json use zero legacy verdict labels or deprecated fields", () => {
+    const docs: Array<[string, string]> = [
+      ["README.md", readFileSync(README_PATH, "utf-8")],
+      ["skills/lenz-api/SKILL.md", readFileSync(SKILL_PATH, "utf-8")],
+      ["context7.json", readFileSync(CONTEXT7_PATH, "utf-8")],
+    ];
+    for (const [name, content] of docs) {
+      for (const re of LEGACY_VERDICT_PATTERNS) {
+        expect(content, `${name} matched legacy verdict ${re}`).not.toMatch(re);
+      }
+      expect(content, `${name} references is_issue`).not.toMatch(/\bis_issue\b/);
+      expect(content, `${name} references review_index`).not.toMatch(/\breview_index\b/);
+      expect(content, `${name} references max_citations`).not.toMatch(/\bmax_citations\b/);
+      expect(content, `${name} references 2026-10-11`).not.toContain("2026-10-11");
+    }
   });
 });

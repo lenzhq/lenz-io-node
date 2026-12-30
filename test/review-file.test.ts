@@ -1,7 +1,3 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -14,14 +10,58 @@ import {
   ReviewTimeoutError,
 } from "../src/index.js";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const COMPLETED: Record<string, unknown> = {
+  review_id: "442b6aa9",
+  status: "completed",
+  result: "issues_found",
+  created_at: "2027-02-01T10:00:00Z",
+  completed_at: "2027-02-01T10:01:00Z",
+  language: "en",
+  policy: {
+    max_checks: 30,
+    verifiers: ["fact", "citation", "math", "visual", "logic", "reference"],
+    suggest_edits: true,
+  },
+  stats: {
+    triage: { fix: 1, review: 0, ok: 1, not_checked: 0 },
+    completed: 2,
+    failed: 0,
+    unchecked: 0,
+    sources: 5,
+    domains: 4,
+  },
+  warnings: [],
+  credits: { charged: 2 },
+  poll_after_seconds: null,
+  findings: [
+    {
+      item_id: "itm_1",
+      index: 0,
+      verifier: "fact",
+      status: "completed",
+      triage: "fix",
+      statement: "The Eiffel Tower is in Berlin.",
+      positions: [{ start: null, end: null, text: "The Eiffel Tower is in Berlin." }],
+      verdict: "Contradicted",
+      confidence: "high",
+      rationale: "The Eiffel Tower is in Paris.",
+      suggestion: { rewrite: "The Eiffel Tower is in Paris.", edits: [] },
+      fact: { sources: [], url: "https://lenz.io/workbench/abc" },
+      citation: null,
+      failure: null,
+    },
+  ],
+  unchecked: [],
+  failure: null,
+};
 
-function fixture<T = Record<string, unknown>>(name: string): T {
-  return JSON.parse(readFileSync(join(__dirname, "fixtures", "contract", name), "utf-8")) as T;
-}
-
-const COMPLETED = fixture("review_completed.json");
-const VERIFYING = fixture("review_verifying.json");
+const VERIFYING: Record<string, unknown> = {
+  ...COMPLETED,
+  status: "running",
+  result: null,
+  completed_at: null,
+  poll_after_seconds: 5,
+};
 
 interface FetchCall {
   url: string;
@@ -182,12 +222,9 @@ describe("reviewFile()", () => {
       language: "en",
       visibility: "private",
       webhookUrl: "https://example.com/hook",
-      escalate: {
-        verdicts: ["False", "Mixed"],
-        confidence: ["high"],
-        maxAssessments: 5,
-        suggestEdits: true,
-      },
+      maxChecks: 25,
+      verifiers: ["fact", "citation"],
+      suggestEdits: true,
       suppliedSources: [{ text: "https://example.com/source", title: "Source" }],
     });
 
@@ -203,39 +240,13 @@ describe("reviewFile()", () => {
     expect(body.get("language")).toBe("en");
     expect(body.get("visibility")).toBe("private");
     expect(body.get("webhook_url")).toBe("https://example.com/hook");
-    expect(JSON.parse(String(body.get("escalate")))).toEqual({
-      verdicts: ["False", "Mixed"],
-      confidence: ["high"],
-      max_assessments: 5,
-      suggest_edits: true,
-    });
+    expect(body.get("max_checks")).toBe("25");
+    expect(JSON.parse(String(body.get("verifiers")))).toEqual(["fact", "citation"]);
+    expect(body.get("suggest_edits")).toBe("true");
+    expect(body.get("escalate")).toBeNull();
     expect(JSON.parse(String(body.get("supplied_sources")))).toEqual([
       { text: "https://example.com/source", title: "Source" },
     ]);
-  });
-
-  it("accepts deprecated depth (top-level and escalate.depth) as a silent no-op without sending it on the wire", async () => {
-    const { fetch, calls } = makeFetch([
-      { status: 202, body: { review_id: "r1", status: "queued" } },
-      { status: 202, body: { review_id: "r2", status: "queued" } },
-    ]);
-    const client = new Lenz({ apiKey: "lenz_t", fetch });
-    await client.reviewFile(new Uint8Array([1, 2, 3]), {
-      filename: "test.docx",
-      depth: "low",
-    });
-    await client.reviewFile(new Uint8Array([1, 2, 3]), {
-      filename: "test.docx",
-      escalate: { maxAssessments: 5, depth: "low" },
-    });
-
-    const firstBody = calls[0]!.init.body as FormData;
-    expect(firstBody.get("escalate")).toBeNull();
-
-    const secondBody = calls[1]!.init.body as FormData;
-    expect(JSON.parse(String(secondBody.get("escalate")))).toEqual({
-      max_assessments: 5,
-    });
   });
 
   it("sends top-level multipart max_checks via maxChecks or max_checks and validates range/conflicts", async () => {
@@ -244,64 +255,30 @@ describe("reviewFile()", () => {
       { status: 202, body: { review_id: "r2", status: "queued" } },
       { status: 202, body: { review_id: "r3", status: "queued" } },
       { status: 202, body: { review_id: "r4", status: "queued" } },
-      { status: 202, body: { review_id: "r5", status: "queued" } },
       {
         status: 200,
         body: {
-          review_id: "r5",
-          view: "full",
+          review_id: "r4",
           status: "completed",
-          outcome: "clean",
-          created_at: "2026-10-11T00:00:00Z",
-          completed_at: "2026-10-11T00:00:10Z",
+          result: "clean",
+          created_at: "2027-02-01T00:00:00Z",
+          completed_at: "2027-02-01T00:00:10Z",
           language: "en",
           policy: {
-            verdicts: [],
-            confidence: [],
-            max_verifications: 5,
-            max_assessments: 30,
             max_checks: 45,
-            max_citations: 0,
+            verifiers: ["fact", "citation", "math", "visual", "logic", "reference"],
             suggest_edits: false,
-          },
-          summary: {
-            claims_selected: 0,
-            claims_found: 0,
-            claim_limit: 45,
-            claim_limit_exceeded: false,
-            claim_limit_reached: false,
-            input_truncated: false,
-            assessments: { completed: 0, failed: 0 },
-            verifications: { planned: 0, completed: 0, failed: 0 },
-            issues: 0,
-            citations_found: 0,
-            citations_selected: 0,
-            citation_limit: 0,
-            citation_limit_exceeded: false,
-            citation_limit_reached: false,
-            citation_checks: { checked: 0, unchecked: 0, failed: 0 },
-            citation_issues: 0,
-            citations_skipped: null,
           },
           credits: { charged: 0 },
           poll_after_seconds: null,
           findings: [],
-          issues: [],
-          failures: [],
-          claims: [],
-          citations: [],
-          citation_issues: [],
-          citation_failures: [],
-          more_claims: [],
-          more_claim_locations: [],
-          more_citations: [],
+          unchecked: [],
           failure: null,
         },
       },
     ]);
     const client = new Lenz({ apiKey: "lenz_t", fetch });
     await client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "a.docx", maxChecks: 80 });
-    await client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "b.docx", max_checks: 0 });
     await client.reviewFile(new Uint8Array([1, 2, 3]), {
       filename: "c.docx",
       maxChecks: 100,
@@ -314,10 +291,9 @@ describe("reviewFile()", () => {
     });
 
     expect((calls[0]!.init.body as FormData).get("max_checks")).toBe("80");
-    expect((calls[1]!.init.body as FormData).get("max_checks")).toBe("0");
-    expect((calls[2]!.init.body as FormData).get("max_checks")).toBe("100");
-    expect((calls[3]!.init.body as FormData).get("max_checks")).toBe("200");
-    expect((calls[4]!.init.body as FormData).get("max_checks")).toBe("45");
+    expect((calls[1]!.init.body as FormData).get("max_checks")).toBe("100");
+    expect((calls[2]!.init.body as FormData).get("max_checks")).toBe("200");
+    expect((calls[3]!.init.body as FormData).get("max_checks")).toBe("45");
 
     await expect(
       client.reviewFile(new Uint8Array([1, 2, 3]), {
@@ -331,7 +307,7 @@ describe("reviewFile()", () => {
       param: "maxChecks",
     });
 
-    for (const bad of [-1, 2.5, Number.NaN, null as unknown as number]) {
+    for (const bad of [0, -1, 2.5, Number.NaN, null as unknown as number]) {
       await expect(
         client.reviewFile(new Uint8Array([1, 2, 3]), { filename: "f.docx", maxChecks: bad }),
       ).rejects.toMatchObject({

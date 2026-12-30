@@ -1,6 +1,6 @@
 {
   "name": "lenz-io",
-  "version": "3.0.0",
+  "version": "5.0.0",
   "description": "Official Node SDK for the Lenz Accuracy Verification API — check the facts, figures, and citations in your work",
   "license": "MIT",
   "author": "Lenz <support@lenz.io>",

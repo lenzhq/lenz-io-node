@@ -22,7 +22,6 @@ import {
   LenzWebhooks,
   ReviewTimeoutError,
   isEvent,
-  type CheckItemInput,
   type Finding,
   type ReviewContinuation,
   type ReviewContinuationCompleted,
@@ -58,14 +57,12 @@ function makeFinding(overrides: Partial<Finding> = {}): Finding {
   return {
     item_id: "itm_fact_1",
     index: 0,
-    review_index: 0,
     verifier: "fact",
     status: "completed",
     triage: "ok",
-    is_issue: false,
     statement: "Water boils at 100 degrees Celsius at sea level.",
     positions: [{ start: 0, end: 46, text: "Water boils at 100 degrees Celsius at sea level." }],
-    verdict: "Accurate",
+    verdict: "Supported",
     confidence: "high",
     rationale: "Standard atmospheric boiling point of water is 100°C.",
     suggestion: null,
@@ -87,40 +84,22 @@ function makeContinuation(overrides: Partial<ReviewContinuation> = {}): ReviewCo
   };
 }
 
-function makeReview(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function makeReview(overrides: Partial<ReviewFull> = {}): ReviewFull {
   return {
     review_id: "rev_cont_test",
-    view: "full",
     status: "completed",
     result: "clean",
-    outcome: "clean",
-    created_at: "2026-12-25T10:00:00Z",
-    completed_at: "2026-12-25T10:01:00Z",
+    created_at: "2027-02-01T10:00:00Z",
+    completed_at: "2027-02-01T10:01:00Z",
     language: "en",
     policy: {
-      verdicts: ["False", "Mostly False", "Mixed", "No Public Record"],
-      confidence: ["low"],
-      max_verifications: 5,
-      max_assessments: 30,
       max_checks: 2,
-      max_citations: null,
+      verifiers: ["fact", "citation", "math", "visual", "logic", "reference"],
       suggest_edits: false,
-    },
-    summary: {
-      claims_selected: 2,
-      claims_found: 5,
-      claim_limit: 2,
-      claim_limit_exceeded: true,
-      input_truncated: false,
-      assessments: { completed: 2, failed: 0 },
-      verifications: { planned: 0, completed: 0, failed: 0 },
-      issues: 0,
     },
     stats: {
       triage: { fix: 0, review: 0, ok: 2, not_checked: 0 },
       completed: 2,
-      checked: 2,
-      issues: 0,
       failed: 0,
       unchecked: 3,
       sources: 4,
@@ -130,17 +109,10 @@ function makeReview(overrides: Record<string, unknown> = {}): Record<string, unk
     credits: { charged: 2 },
     poll_after_seconds: null,
     findings: [makeFinding()],
-    issues: [],
-    failures: [],
-    claims: [],
-    citations: [],
-    citation_issues: [],
-    citation_failures: [],
     unchecked: [
       {
         item_id: "itm_u_fact",
         verifier: "fact",
-        index: 1,
         statement: "Unchecked fact statement.",
         citation: null,
         positions: [{ start: 50, end: 75, text: "Unchecked fact statement." }],
@@ -148,7 +120,6 @@ function makeReview(overrides: Record<string, unknown> = {}): Record<string, unk
       {
         item_id: "itm_u_math",
         verifier: "math",
-        index: null,
         statement: "Total equals 105%.",
         citation: null,
         positions: [],
@@ -156,7 +127,6 @@ function makeReview(overrides: Record<string, unknown> = {}): Record<string, unk
       {
         item_id: "itm_u_ref",
         verifier: "reference",
-        index: null,
         statement: "See Section 9.",
         citation: null,
         positions: [],
@@ -214,69 +184,28 @@ describe("continueReview", () => {
     expect(res.raw).toEqual(acceptedBody);
   });
 
-  it("handles 200 OK full ReviewFull when nothing eligible remains and supports legacyAliases: false", async () => {
+  it("handles 200 OK full ReviewFull when nothing eligible remains", async () => {
     const reviewBody = makeReview({
       unchecked: [],
       pending_verifiers: [],
       credits: { charged: 2 },
     });
-    for (const legacyAliases of [true, false]) {
-      const client = new Lenz({
-        apiKey: "lenz_test",
-        legacyAliases,
-        fetch: async () => jsonResponse(reviewBody, 200, { "Idempotent-Replayed": "true" }),
-      });
-
-      const res = await client.continueReview("rev_cont_test", { idempotencyKey: "k-noop" });
-      expect(res.httpStatus).toBe(200);
-      expect(res.idempotentReplayed).toBe(true);
-      expect("findings" in res).toBe(true);
-      if ("findings" in res) {
-        expect(res.review_id).toBe("rev_cont_test");
-        expect(res.findings[0]?.item_id).toBe("itm_fact_1");
-        expect(res.unchecked).toEqual([]);
-        expect(res.pending_verifiers).toEqual([]);
-      }
-      expect(res.raw).toEqual(reviewBody);
-    }
-  });
-
-  it("fills omitted progress counters with 0 when legacyAliases is enabled while keeping raw untouched", async () => {
-    const sparseBody = {
-      review_id: "rev_cont_test",
-      continuation: {
-        run_id: "run_sparse",
-        status: "queued",
-        progress: {},
-        credits: { charged: 0 },
-      },
-      poll_after_seconds: 5,
-    };
-
-    const aliased = new Lenz({
+    const client = new Lenz({
       apiKey: "lenz_test",
-      fetch: async () => jsonResponse(sparseBody, 202),
+      fetch: async () => jsonResponse(reviewBody, 200, { "Idempotent-Replayed": "true" }),
     });
-    const resAliased = await aliased.continueReview("rev_cont_test");
-    if (!("findings" in resAliased)) {
-      expect(resAliased.continuation.progress).toEqual({
-        total: 0,
-        completed: 0,
-        failed: 0,
-        remaining: 0,
-      });
-    }
-    expect(resAliased.raw).toEqual(sparseBody);
 
-    const rawClient = new Lenz({
-      apiKey: "lenz_test",
-      legacyAliases: false,
-      fetch: async () => jsonResponse(sparseBody, 202),
-    });
-    const resRaw = await rawClient.continueReview("rev_cont_test");
-    if (!("findings" in resRaw)) {
-      expect(resRaw.continuation.progress).toEqual({});
+    const res = await client.continueReview("rev_cont_test", { idempotencyKey: "k-noop" });
+    expect(res.httpStatus).toBe(200);
+    expect(res.idempotentReplayed).toBe(true);
+    expect("findings" in res).toBe(true);
+    if ("findings" in res) {
+      expect(res.review_id).toBe("rev_cont_test");
+      expect(res.findings[0]?.item_id).toBe("itm_fact_1");
+      expect(res.unchecked).toEqual([]);
+      expect(res.pending_verifiers).toEqual([]);
     }
+    expect(res.raw).toEqual(reviewBody);
   });
 
   it("serializes itemIds / verifiers / maxChecks / idempotencyKey and snake_case aliases", async () => {
@@ -500,7 +429,7 @@ describe("continueReview", () => {
     expect(malformedErr).toBeInstanceOf(LenzInvalidResponseError);
     expect((malformedErr as LenzInvalidResponseError).idempotencyKey).toBe("k-malformed");
 
-    const legacyNoFindings = makeReview();
+    const legacyNoFindings = { ...makeReview() } as Record<string, unknown>;
     delete legacyNoFindings["findings"];
     const clientLegacyNoFindings = new Lenz({
       apiKey: "lenz_test",
@@ -660,7 +589,6 @@ describe("continueReviewAndWait", () => {
                   ? {
                       code: "insufficient_credits",
                       detail: "Out of checks.",
-                      failure_reason: "insufficient_credits",
                       failure_class: "invalid_input",
                       retryable: false,
                       hint: "Top up your balance.",
@@ -895,7 +823,6 @@ describe("getReview and cancelReview with runId, item_id, and six-verifier unche
       {
         item_id: "itm_1",
         verifier: "fact",
-        index: 0,
         statement: "s1",
         citation: null,
         positions: [],
@@ -903,7 +830,6 @@ describe("getReview and cancelReview with runId, item_id, and six-verifier unche
       {
         item_id: "itm_2",
         verifier: "citation",
-        index: 1,
         statement: "s2",
         citation: "https://example.com",
         positions: [],
@@ -911,7 +837,6 @@ describe("getReview and cancelReview with runId, item_id, and six-verifier unche
       {
         item_id: "itm_3",
         verifier: "math",
-        index: null,
         statement: "s3",
         citation: null,
         positions: [],
@@ -919,7 +844,6 @@ describe("getReview and cancelReview with runId, item_id, and six-verifier unche
       {
         item_id: "itm_4",
         verifier: "visual",
-        index: null,
         statement: "s4",
         citation: "Figure 1",
         positions: [],
@@ -927,7 +851,6 @@ describe("getReview and cancelReview with runId, item_id, and six-verifier unche
       {
         item_id: "itm_5",
         verifier: "logic",
-        index: null,
         statement: "s5",
         citation: null,
         positions: [],
@@ -935,7 +858,6 @@ describe("getReview and cancelReview with runId, item_id, and six-verifier unche
       {
         item_id: "itm_6",
         verifier: "reference",
-        index: null,
         statement: "s6",
         citation: null,
         positions: [],
@@ -975,49 +897,16 @@ describe("getReview and cancelReview with runId, item_id, and six-verifier unche
     ]);
   });
 
-  it("rejects non-checkable or null-index UncheckedItem rows on check() with guidance pointing to continueReview", async () => {
+  it("rejects non-fact/citation verifiers on check()", async () => {
     const fetchSpy = vi.fn();
     const client = new Lenz({ apiKey: "lenz_test", fetch: fetchSpy });
 
-    const mathUnchecked: UncheckedItem = {
-      item_id: "itm_m",
-      verifier: "math",
-      index: null,
-      statement: "Total equals 105%.",
-      citation: null,
-      positions: [],
-    };
-    const nullIndexFact: UncheckedItem = {
-      item_id: "itm_f",
-      verifier: "fact",
-      index: null,
-      statement: "Revenue doubled.",
-      citation: null,
-      positions: [],
-    };
-
-    // Compile-time guards: math/logic and null-index UncheckedItems are excluded from CheckItemInput.
-    // @ts-expect-error math UncheckedItem is excluded from CheckItemInput
-    const invalidMath: CheckItemInput = mathUnchecked;
-    // @ts-expect-error fact UncheckedItem without numeric index is excluded from CheckItemInput
-    const invalidNullIndex: CheckItemInput = nullIndexFact;
-    expect([invalidMath, invalidNullIndex]).toHaveLength(2);
-
     await expect(
       client.check({
-        verifier: "math",
-        reviewId: "rev_cont_test",
-        items: [mathUnchecked as unknown as CheckItemInput],
+        verifier: "math" as unknown as "fact",
+        items: ["Total equals 105%."],
       }),
-    ).rejects.toThrow(/continueReview/);
-
-    await expect(
-      client.check({
-        verifier: "fact",
-        reviewId: "rev_cont_test",
-        items: [nullIndexFact as unknown as CheckItemInput],
-      }),
-    ).rejects.toThrow(/continueReview/);
+    ).rejects.toMatchObject({ code: "invalid_option", param: "verifier" });
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -1093,7 +982,6 @@ describe("review.continuation.* webhooks", () => {
           ? {
               code: "upstream_unavailable",
               detail: "Providers timed out.",
-              failure_reason: "upstream_unavailable",
               failure_class: "upstream_unavailable",
               retryable: true,
               hint: "Retry later.",

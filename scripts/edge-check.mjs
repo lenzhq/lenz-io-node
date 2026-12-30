@@ -83,9 +83,23 @@ async function workerd() {
     await withWorker(code, async (fetch) => {
       const body = JSON.stringify({
         event: "review.completed",
-        task_id: "t_edge",
+        event_id: "evt_edge",
+        review_id: "rev_edge",
+        status: "completed",
         attempt: 1,
         delivered_at: new Date().toISOString(),
+        review: {
+          review_id: "rev_edge",
+          status: "completed",
+          result: "clean",
+          created_at: new Date().toISOString(),
+          completed_at: new Date().toISOString(),
+          language: "en",
+          credits: { charged: 1 },
+          poll_after_seconds: null,
+          findings: [],
+          failure: null,
+        },
       });
       const ok = await fetch("http://worker.test/", {
         method: "POST",
@@ -96,7 +110,8 @@ async function workerd() {
       if (
         ok.status !== 200 ||
         reply.event !== "review.completed" ||
-        reply.taskId !== "t_edge" ||
+        reply.eventId !== "evt_edge" ||
+        !reply.narrowed ||
         reply.hasProcess
       ) {
         throw new Error(JSON.stringify(reply));
@@ -159,9 +174,9 @@ try {
       [
         "-e",
         `const {LenzWebhooks}=require("lenz-io");const h=new LenzWebhooks({secret:"s"});` +
-          `const b=JSON.stringify({event:"x.y",task_id:"t"});` +
+          `const b=JSON.stringify({event:"x.y",event_id:"evt_1"});` +
           `const sig="sha256="+require("node:crypto").createHmac("sha256","s").update(b).digest("hex");` +
-          `if(h.parse(b,{"X-Lenz-Signature":sig}).taskId!=="t")process.exit(1)`,
+          `if(h.parse(b,{"X-Lenz-Signature":sig}).eventId!=="evt_1")process.exit(1)`,
       ],
       { cwd: project, encoding: "utf-8" },
     );

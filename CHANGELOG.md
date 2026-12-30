@@ -4,6 +4,23 @@ All notable changes to this SDK are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [5.0.0] - 2027-02-01
+
+### Breaking Changes
+
+- **API protocol upgraded to `2027-02-01`**: `API_VERSION` and the default `X-Lenz-API-Version` request header are now `"2027-02-01"`.
+- **Unified 5-verdict scale across all six verifiers**: `Verdict` / `FindingVerdict` is now `"Supported" | "Partly supported" | "Partly contradicted" | "Contradicted" | "Insufficient evidence" | "Not checked"`, with strict 1-to-1 triage (`Supported` → `ok`, `Partly supported` & `Insufficient evidence` → `review`, `Partly contradicted` & `Contradicted` → `fix`, `Not checked` → `not_checked`). Removed `AccuracyVerdict`, `CitationVerdict`, `VerdictLabel`, `VerificationVerdict`, `isNoPublicRecord`, and `hasScore`.
+- **Removed all legacy endpoints, compat shims, and `legacyAliases`**:
+  - Deleted `src/compat.ts`, `src/reviewDefaults.ts`, and `LenzOptions.legacyAliases`.
+  - Removed `/verify*` (`verify`, `verifyAndWait`, `wait`, `verifyBatch`, `verifyBatchAndWait`, `select`, `getStatus`, `cancel`), `/assess` (`assess`), `/verifications*` (`client.verifications.*`), and `/citecheck*` (`citecheck`, `citecheckAndWait`, `getCitecheck`, `cancelCitecheck`).
+  - Removed legacy webhook events (`verification.*`, `citecheck.*`) and legacy error classes/properties (`CitecheckFailedError`, `CitecheckTimeoutError`, `LenzNeedsInputError`, `LenzVerificationNotReadyError`, `LenzQuotaExceededError.creditsRemaining`, `LenzRateLimitError.resetInSeconds`, `ReviewFailedError.errorCode`, `CheckFailedError.errorCode`).
+  - Removed deprecated fields and options across the canonical surface: `is_issue`, `outcome`, `review_index`, `UncheckedItem.index`, `claims`, `citations`, `citation_issues`, `citation_failures`, `issues`, `failures`, `summary`, `more_claims`, `more_claim_locations`, `more_citations`, `escalate`, `verdicts`, `confidence`, `maxAssessments`, `maxVerifications`, `maxCitations`, `depth`, `view: "issues"`, `maxChecks: 0` (`maxChecks` must be `>= 1`), `CheckOptions.reviewId`, `CheckItemInput.reviewIndex`, `CheckItemInput.citation`, `suggestRewrite`, `verifier: "math" | "logic"` on `/check` (use `review` with `verifiers`), `ExtractStatus` `"not_a_claim"` (`"no_checkable_claim"` only), `Usage.verify` / `ask` / `assess` / `quota_resets_at` / `cost_options`, `UsageCredits.bonus`, and `Failure.failure_reason`.
+
+### Added
+
+- `VERDICT_TRIAGE`, `triageForVerdict()`, and `isInsufficientEvidence()` exported from both Node and browser entry points (`src/verdicts.ts`).
+- `isFlagged()` now reads `finding.triage` exclusively (`"fix" | "review"`).
+
 ## [4.7.0] - 2026-12-25
 
 ### Added

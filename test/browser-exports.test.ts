@@ -7,16 +7,15 @@
 import { describe, expect, it } from "vitest";
 
 import type {
-  CancelResult,
   CancelReviewOptions,
   CertificateListPage,
   CertificateStatus,
   CertificateSummary,
   CertificateTimestamped,
   CertificateWithdrawn,
+  CheckCancelled,
   CheckListPage,
   CheckSummary,
-  CitecheckCancelled,
   ContinueReviewAndWaitOptions,
   ContinueReviewInput,
   ContinueReviewOptions,
@@ -42,28 +41,37 @@ import type {
   RunProgress,
   RunWarning,
   Stats,
-  VerificationCancelled,
-  VerifyBatchItem,
+  Verdict,
   WarrantyCertificate,
 } from "../src/index.browser.js";
 
 describe("index.browser type re-exports", () => {
-  it("names the review webhook events and CertificateTimestamped", () => {
+  it("names canonical webhook events", () => {
     const names: Array<
       | CertificateTimestamped["event"]
       | CertificateWithdrawn["event"]
       | ReviewCompleted["event"]
       | ReviewFailed["event"]
+      | ReviewCancelled["event"]
       | ReviewEvent["event"]
       | ReviewEventBase["event"]
-    > = ["certificate.timestamped", "certificate.withdrawn", "review.completed", "review.failed"];
-    expect(names).toHaveLength(4);
+      | CheckCancelled["event"]
+    > = [
+      "certificate.timestamped",
+      "certificate.withdrawn",
+      "review.completed",
+      "review.failed",
+      "review.cancelled",
+      "check.cancelled",
+    ];
+    expect(names).toHaveLength(6);
   });
 
-  it("names canonical check list and certificate types", () => {
+  it("names canonical check list, certificate, and verdict types", () => {
     const checkInput: ListChecksInput = { page: 1, verifier: "fact", status: "completed" };
     const certInput: ListCertificatesInput = { page: 1, status: "covered" };
     const status: CertificateStatus = "withdrawn";
+    const verdict: Verdict = "Partly contradicted";
     const certDoc: WarrantyCertificate = { document_version: 1, certificate_id: "cert_1" };
     const checkSummary: Partial<CheckSummary> = { check_id: "chk_1" };
     const checkPage: Partial<CheckListPage> = { total: 0 };
@@ -73,24 +81,13 @@ describe("index.browser type re-exports", () => {
       checkInput.verifier,
       certInput.status,
       status,
+      verdict,
       certDoc.certificate_id,
       checkSummary.check_id,
       checkPage.total,
       certSummary.certificate_id,
       certPage.total,
-    ]).toHaveLength(8);
-  });
-
-  it("names the cancelled events", () => {
-    const names: Array<
-      VerificationCancelled["event"] | ReviewCancelled["event"] | CitecheckCancelled["event"]
-    > = ["verification.cancelled", "review.cancelled", "citecheck.cancelled"];
-    expect(names).toHaveLength(3);
-  });
-
-  it("names CancelResult", () => {
-    const result: CancelResult = { task_id: "t", cancelled: false, status: "completed" };
-    expect(result.cancelled).toBe(false);
+    ]).toHaveLength(9);
   });
 
   it("names review continuation types and webhook events", () => {
@@ -133,21 +130,11 @@ describe("index.browser type re-exports", () => {
     expect([result.review_id, waitOpts.timeoutMs, cancelOpts.runId, names.length]).toHaveLength(4);
   });
 
-  it("names VerifyBatchItem", () => {
-    const item: VerifyBatchItem = { claim: "a", sourceUrl: "https://s.example/p" };
-    expect(item.claim).toBe("a");
-  });
-
-  it("names ExtractFileOptions", () => {
+  it("names ExtractFileOptions, RunProgress, Stats, and RunWarning", () => {
     const opts: ExtractFileOptions = { filename: "doc.pdf", focus: "sales", locate: true };
-    expect(opts.filename).toBe("doc.pdf");
-  });
-
-  it("names RunProgress, Stats, and RunWarning", () => {
     const progress: RunProgress = { message: "Checking facts", completed: 2, total: 5 };
     const stats: Stats = {
-      checked: 5,
-      issues: 1,
+      completed: 5,
       failed: 0,
       unchecked: 2,
       sources: 12,
@@ -158,6 +145,7 @@ describe("index.browser type re-exports", () => {
       verifier: null,
       message: "Draft was truncated at 50,000 characters.",
     };
+    expect(opts.filename).toBe("doc.pdf");
     expect(progress.completed).toBe(2);
     expect(stats.domains).toBeNull();
     expect(warning.verifier).toBeNull();
@@ -165,12 +153,6 @@ describe("index.browser type re-exports", () => {
 });
 
 describe("index.browser runtime exports", () => {
-  /**
-   * Bundles the package the way a browser bundler does (esbuild with
-   * `platform: "browser"`, resolving `lenz-io` through package.json's
-   * `browser` export condition), then imports the bundle and compares every
-   * error class it exports with the Node entry's.
-   */
   it("exports every error class the Node entry exports, as working constructors", async () => {
     const { build } = await import("esbuild");
     const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
@@ -193,8 +175,6 @@ describe("index.browser runtime exports", () => {
         write: true,
         outfile: out,
         logLevel: "silent",
-        // `lenz-io` resolves through package.json's `browser` condition, to
-        // the source of the file it names (dist is built after the tests).
         plugins: [
           {
             name: "browser-condition",
@@ -225,7 +205,6 @@ describe("index.browser runtime exports", () => {
       for (const name of errorNames(browser)) {
         if (name === "LenzError") continue;
         const Ctor = browser[name] as { prototype: object };
-        // A caller's abort is not an API answer: deliberately not a LenzError.
         if (name === "LenzAbortError") {
           expect(Ctor.prototype instanceof Base, name).toBe(false);
           expect(Ctor.prototype instanceof Error, name).toBe(true);
@@ -233,22 +212,36 @@ describe("index.browser runtime exports", () => {
         }
         expect(Ctor.prototype instanceof Base, name).toBe(true);
       }
-      // isEvent, which needs no crypto, is in the browser entry too.
       const isEvent = browser["isEvent"] as (e: unknown, k: string) => boolean;
       expect(typeof isEvent).toBe("function");
       expect(isEvent({ event: "review.completed", raw: {} }, "review.completed")).toBe(false);
       expect(
         isEvent(
           {
-            event: "verification.failed",
-            taskId: "t",
-            raw: { verification: { status: "failed", task_id: "t" } },
-            verification: { status: "failed", task_id: "t" },
+            event: "review.completed",
+            eventId: "evt_1",
+            reviewId: "rev_1",
+            review: {
+              review_id: "rev_1",
+              status: "completed",
+              findings: [],
+              credits: { charged: 1 },
+            },
+            raw: {},
           },
-          "verification.failed",
+          "review.completed",
         ),
       ).toBe(true);
-      // The bundle carries no Node-only import.
+      const verdictTriage = browser["VERDICT_TRIAGE"] as Record<string, string>;
+      const triageForVerdict = browser["triageForVerdict"] as (v: string) => string | null;
+      const isInsufficientEvidence = browser["isInsufficientEvidence"] as (v: {
+        verdict?: string;
+      }) => boolean;
+      const isFlagged = browser["isFlagged"] as (v: { triage?: string }) => boolean;
+      expect(verdictTriage).toEqual(node["VERDICT_TRIAGE"]);
+      expect(triageForVerdict("Insufficient evidence")).toBe("review");
+      expect(isInsufficientEvidence({ verdict: "Insufficient evidence" })).toBe(true);
+      expect(isFlagged({ triage: "fix" })).toBe(true);
       const text = (await import("node:fs")).readFileSync(out, "utf-8");
       expect(text).not.toMatch(/from\s+["']node:/);
     } finally {

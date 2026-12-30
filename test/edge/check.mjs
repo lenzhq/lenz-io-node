@@ -26,22 +26,35 @@ function assert(cond, message) {
 
 const hooks = new LenzWebhooks({ secret: SECRET });
 const body = JSON.stringify({
-  event: "verification.completed",
-  task_id: "t_edge",
+  event: "review.completed",
+  event_id: "evt_edge",
+  review_id: "rev_edge",
+  status: "completed",
   attempt: 1,
   delivered_at: new Date().toISOString(),
-  result: { verdict: "True" },
+  review: {
+    review_id: "rev_edge",
+    status: "completed",
+    result: "clean",
+    created_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(),
+    language: "en",
+    credits: { charged: 1 },
+    poll_after_seconds: null,
+    findings: [],
+    failure: null,
+  },
 });
 const headers = { "X-Lenz-Signature": await signature(body, SECRET) };
 
 const event = await hooks.unwrap(
   new Request("https://example.test/hook", { method: "POST", headers, body }),
 );
-assert(event.event === "verification.completed" && event.taskId === "t_edge", "unwrap event");
-assert(isEvent(event, "verification.completed"), "isEvent narrows");
+assert(event.event === "review.completed" && event.eventId === "evt_edge", "unwrap event");
+assert(isEvent(event, "review.completed"), "isEvent narrows");
 
 const again = await hooks.parseAsync(body, headers);
-assert(again.taskId === "t_edge", "parseAsync event");
+assert(again.eventId === "evt_edge", "parseAsync event");
 
 let rejected = "";
 try {

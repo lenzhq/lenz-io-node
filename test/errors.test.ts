@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
+  CheckFailedError,
   LenzAPIError,
   LenzAuthError,
   LenzError,
@@ -8,16 +9,16 @@ import {
   LenzPipelineError,
   LenzQuotaExceededError,
   LenzRateLimitError,
+  LenzUpstreamUnavailableError,
   LenzValidationError,
-  LenzVerificationNotReadyError,
+  ReviewFailedError,
+  failureWillNotSucceedAgain,
   mapResponseToError,
 } from "../src/errors.js";
 
 function body(obj: Record<string, unknown>): string {
   return JSON.stringify(obj);
 }
-
-const TASK_ID = "a".repeat(32);
 
 describe("mapResponseToError", () => {
   it("401 → LenzAuthError with requestId", () => {
@@ -26,6 +27,7 @@ describe("mapResponseToError", () => {
     expect(e.requestId).toBe("rq1");
     expect(e.docUrl).toContain("/docs/auth");
     expect(e.statusCode).toBe(401);
+    expect(e.retryable).toBe(false);
   });
 
   it("403 → LenzAuthError", () => {
@@ -34,33 +36,54 @@ describe("mapResponseToError", () => {
     );
   });
 
-  it("402 → LenzQuotaExceededError with the full envelope", () => {
+  it("402 → LenzQuotaExceededError with full envelope and derived remaining", () => {
     const e = mapResponseToError(
       402,
       body({
-        detail: "No remaining claim checks.",
+        detail: "No remaining checks.",
         code: "no_credits",
         upgrade_url: "https://lenz.io/plans",
         remaining: 0,
-        resets_at: "2026-09-01T00:00:00+00:00",
+        credits_remaining: 4,
+        cost: 10,
+        requested: 10,
+        resets_at: "2027-03-01T00:00:00+00:00",
       }),
       {},
     ) as LenzQuotaExceededError;
     expect(e).toBeInstanceOf(LenzQuotaExceededError);
+    expect(e).not.toBeInstanceOf(LenzAuthError);
     expect(e.code).toBe("no_credits");
     expect(e.upgradeUrl).toBe("https://lenz.io/plans");
     expect(e.remaining).toBe(0);
-    expect(e.resetsAt).toBe("2026-09-01T00:00:00+00:00");
-    // Not an auth error — the whole point of the 402 migration.
-    expect(e).not.toBeInstanceOf(LenzAuthError);
+    expect(e.creditBalance).toBe(4);
+    expect(e.cost).toBe(10);
+    expect(e.requested).toBe(10);
+    expect(e.resetsAt).toBe("2027-03-01T00:00:00+00:00");
+    expect("creditsRemaining" in e).toBe(false);
   });
 
-  it("402 remaining is null when the server omits it", () => {
-    // null, not 0. The server omits rather than nulls precisely so "unknown"
-    // stays distinguishable from "empty".
+  it("402 derives remaining from credits_remaining and cost when remaining is omitted", () => {
     const e = mapResponseToError(
       402,
-      body({ detail: "out", code: "no_credits" }),
+      body({
+        detail: "Insufficient checks.",
+        code: "no_credits",
+        credits_remaining: 3,
+        cost: 5,
+        requested: 5,
+      }),
+      {},
+    ) as LenzQuotaExceededError;
+    expect(e.remaining).toBe(3);
+    expect(e.creditBalance).toBe(3);
+    expect(e.cost).toBe(5);
+  });
+
+  it("402 leaves omitted/blank numeric fields null", () => {
+    const e = mapResponseToError(
+      402,
+      body({ detail: "out", code: "no_credits", remaining: "  " }),
       {},
     ) as LenzQuotaExceededError;
     expect(e.remaining).toBeNull();
@@ -68,144 +91,6 @@ describe("mapResponseToError", () => {
     expect(e.requested).toBeNull();
     expect(e.creditBalance).toBeNull();
     expect(e.cost).toBeNull();
-  });
-
-  it("402 reports the pool balance and the call's cost in credits", () => {
-    // The point of the pair: "you hold 4 credits, this costs 10" is a
-    // different message from "you hold nothing".
-    const e = mapResponseToError(
-      402,
-      body({
-        detail: "out",
-        code: "no_credits",
-        remaining: 0,
-        credits_remaining: 4,
-        cost: 10,
-      }),
-      {},
-    ) as LenzQuotaExceededError;
-    expect(e.creditBalance).toBe(4);
-    expect(e.cost).toBe(10);
-    // `remaining` stays in the capability's own unit — 4 credits is zero
-    // verifications — and the deprecated `creditsRemaining` keeps aliasing
-    // THAT, not the pool. Same-named wire field, different quantity: wiring
-    // `credits_remaining` into the alias would have changed its unit under
-    // everyone still reading it.
-    expect(e.remaining).toBe(0);
-    // Reset the once-per-process latch so the warning is observable here
-    // regardless of which test touched the alias first.
-    (LenzQuotaExceededError as unknown as { warnedCreditsRemaining: boolean })[
-      "warnedCreditsRemaining"
-    ] = false;
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      expect(e.creditsRemaining).toBe(0);
-      expect(warn).toHaveBeenCalledOnce();
-      expect(String(warn.mock.calls[0]![0])).toContain("deprecated");
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  it("402 cost scales with a rejected batch", () => {
-    const e = mapResponseToError(
-      402,
-      body({
-        detail: "batch too big",
-        code: "no_credits",
-        remaining: 3,
-        requested: 5,
-        credits_remaining: 30,
-        cost: 50,
-      }),
-      {},
-    ) as LenzQuotaExceededError;
-    expect(e.remaining).toBe(3); // verifications
-    expect(e.requested).toBe(5); // verifications
-    expect(e.creditBalance).toBe(30); // credits
-    expect(e.cost).toBe(50); // credits
-  });
-
-  it("402 cost is depth-aware for a rejected low-depth verify", () => {
-    // A rejected `depth: "low"` verify reports 5, not the standard 10. `cost`
-    // is what the server would actually have charged, so a client must read
-    // it rather than multiplying `requested` by a price it assumed. The
-    // charge follows the depth REQUESTED — a `low` request the server could
-    // have answered from a cached `standard` verdict is still priced at low.
-    const e = mapResponseToError(
-      402,
-      body({
-        detail: "out",
-        code: "no_credits",
-        remaining: 0,
-        requested: 1,
-        credits_remaining: 4,
-        cost: 5,
-      }),
-      {},
-    ) as LenzQuotaExceededError;
-    expect(e.cost).toBe(5);
-    expect(e.creditBalance).toBe(4);
-    // 4 credits cannot buy even the half-price call — the whole point of
-    // publishing both numbers.
-    expect(e.cost!).toBeGreaterThan(e.creditBalance!);
-  });
-
-  it("402 cost for a mixed-depth batch is the real summed total", () => {
-    // Three standard (30) + two low (10) = 40, which is neither 5 * 10 nor
-    // 5 * 5. Deriving the cost from `requested` is wrong in both directions.
-    const e = mapResponseToError(
-      402,
-      body({
-        detail: "batch too big",
-        code: "no_credits",
-        remaining: 2,
-        requested: 5,
-        credits_remaining: 25,
-        cost: 40,
-      }),
-      {},
-    ) as LenzQuotaExceededError;
-    expect(e.cost).toBe(40);
-    expect(e.cost).not.toBe(e.requested! * 10);
-    expect(e.cost).not.toBe(e.requested! * 5);
-  });
-
-  it("402 echoes requested for a batch shortfall", () => {
-    const e = mapResponseToError(
-      402,
-      body({ detail: "batch too big", code: "no_credits", requested: 5, remaining: 2 }),
-      {},
-    ) as LenzQuotaExceededError;
-    expect(e.requested).toBe(5);
-    expect(e.remaining).toBe(2);
-  });
-
-  it("creditsRemaining still reads, flattening unknown to 0", () => {
-    const e = mapResponseToError(402, body({ detail: "out" }), {}) as LenzQuotaExceededError;
-    expect(e.remaining).toBeNull();
-    expect(e.creditsRemaining).toBe(0); // documents the ambiguity `remaining` fixes
-  });
-
-  it("creditsRemaining is still writable", () => {
-    // 2.7.0 is a MINOR. ESM is always strict, so a getter with no setter
-    // makes `err.creditsRemaining = 5` throw TypeError on upgrade.
-    const e = mapResponseToError(402, body({ detail: "out" }), {}) as LenzQuotaExceededError;
-    expect(() => {
-      e.creditsRemaining = 5;
-    }).not.toThrow();
-    expect(e.remaining).toBe(5);
-  });
-
-  it("blank strings are unknown, not zero", () => {
-    // Number(" ") === 0 in JS — an untrimmed check would report a
-    // whitespace-only balance as "empty" rather than "unreported".
-    const e = mapResponseToError(
-      402,
-      body({ detail: "out", remaining: "  " }),
-      {},
-    ) as LenzQuotaExceededError;
-    expect(e.remaining).toBeNull();
   });
 
   it("malformed code and upgrade_url do not stringify", () => {
@@ -218,233 +103,184 @@ describe("mapResponseToError", () => {
     expect(e.upgradeUrl).toBe("");
   });
 
-  it("403 stays an auth error even carrying a quota code", () => {
-    // Quota is 402 and only 402 — there is deliberately no 403 fallback.
-    const e = mapResponseToError(403, body({ detail: "out", code: "no_credits" }), {});
-    expect(e).toBeInstanceOf(LenzAuthError);
-    expect(e).not.toBeInstanceOf(LenzQuotaExceededError);
-    expect(e.code).toBe("no_credits"); // still surfaced for inspection
-  });
-
-  it("422 → LenzValidationError with errors", () => {
+  it("422 → LenzValidationError with errors and page_unreadable hint", () => {
     const e = mapResponseToError(
       422,
-      body({ detail: [{ loc: ["text"], msg: "required", type: "missing" }] }),
+      body({
+        code: "validation_error",
+        detail: "Validation failed",
+        errors: [{ loc: ["text"], msg: "required", type: "missing" }],
+      }),
+      {},
+    ) as LenzValidationError;
+    expect(e).toBeInstanceOf(LenzValidationError);
+    expect(e.errors).toHaveLength(1);
+
+    const unreadable = mapResponseToError(
+      422,
+      body({ code: "page_unreadable", detail: "Could not read URL." }),
       {},
     );
-    expect(e).toBeInstanceOf(LenzValidationError);
-    expect((e as LenzValidationError).errors).toHaveLength(1);
+    expect(unreadable).toBeInstanceOf(LenzValidationError);
+    expect(unreadable.fix).toBe("Paste the page's text instead.");
   });
 
-  it("429 → LenzRateLimitError honors Retry-After header", () => {
-    const e = mapResponseToError(429, body({ detail: "slow down" }), { "Retry-After": "30" });
-    expect(e).toBeInstanceOf(LenzRateLimitError);
-    expect((e as LenzRateLimitError).retryAfter).toBe(30);
-  });
+  it("429 → LenzRateLimitError reads Retry-After header and body retry_after", () => {
+    const fromHeader = mapResponseToError(429, body({ detail: "slow down" }), {
+      "Retry-After": "30",
+    }) as LenzRateLimitError;
+    expect(fromHeader).toBeInstanceOf(LenzRateLimitError);
+    expect(fromHeader.retryAfter).toBe(30);
+    expect(fromHeader.retryable).toBe(true);
+    expect("resetInSeconds" in fromHeader).toBe(false);
 
-  it("429 picks retry_after from body when header absent", () => {
-    const e = mapResponseToError(429, body({ detail: "slow", retry_after: 12 }), {});
-    expect(e).toBeInstanceOf(LenzRateLimitError);
-    expect((e as LenzRateLimitError).retryAfter).toBe(12);
-  });
-
-  it("429 reads reset_in_seconds — the key the server actually sends", () => {
-    // `retry_after` in the body was an SDK invention the server never emitted.
-    const e = mapResponseToError(
+    const fromBody = mapResponseToError(
       429,
       body({
-        detail: "capped",
+        detail: "Daily limit reached.",
         code: "extract_daily_limit",
         limit: 1000,
-        reset_in_seconds: 7200,
+        retry_after: 7200,
+        upgrade_url: "https://lenz.io/plans",
       }),
-      {},
+      { "Retry-After": "" },
     ) as LenzRateLimitError;
-    expect(e.retryAfter).toBe(7200);
-    expect(e.resetInSeconds).toBe(7200);
-    expect(e.limit).toBe(1000);
-    expect(e.code).toBe("extract_daily_limit");
+    expect(fromBody.retryAfter).toBe(7200);
+    expect(fromBody.limit).toBe(1000);
+    expect(fromBody.upgradeUrl).toBe("https://lenz.io/plans");
   });
 
-  it("429 with an empty Retry-After does not coerce to 0", () => {
-    // Number("") === 0 in JS, which would read as "retry immediately".
-    const e = mapResponseToError(429, body({ detail: "slow", reset_in_seconds: 42 }), {
-      "Retry-After": "",
-    }) as LenzRateLimitError;
-    expect(e.retryAfter).toBe(42);
-  });
-
-  it("409 verification_not_ready → LenzVerificationNotReadyError", () => {
-    const hint = `Poll GET /verify/status/${TASK_ID} until it completes, then read its result.`;
-    const e = mapResponseToError(
-      409,
-      body({
-        detail: "This check is still running.",
-        code: "verification_not_ready",
-        status: "processing",
-        task_id: TASK_ID,
-        hint,
-      }),
-      { "X-Request-ID": "rq9" },
-    ) as LenzVerificationNotReadyError;
-    expect(e).toBeInstanceOf(LenzVerificationNotReadyError);
-    expect(e.status).toBe("processing");
-    expect(e.taskId).toBe(TASK_ID);
-    expect(e.hint).toBe(hint);
-    // The server's advice, not the generic "retry; file an issue".
-    expect(e.fix).toBe(hint);
-    expect(e.code).toBe("verification_not_ready");
-    expect(e.message).toBe("This check is still running.");
-    expect(e.requestId).toBe("rq9");
-  });
-
-  it("409 verification_not_ready without a hint still says what to do", () => {
-    const e = mapResponseToError(
-      409,
-      body({ code: "verification_not_ready", status: "needs_input" }),
-      {},
-    ) as LenzVerificationNotReadyError;
-    expect(e).toBeInstanceOf(LenzVerificationNotReadyError);
-    expect(e.status).toBe("needs_input");
-    expect(e.fix).toContain("client.wait");
-  });
-
-  it("410 purged → LenzGoneError carrying code and purgedAt", () => {
-    const e = mapResponseToError(
+  it("410 purged / content_expired → LenzGoneError", () => {
+    const purged = mapResponseToError(
       410,
       body({
-        detail: "This verification is no longer available.",
+        detail: "This review is no longer available.",
         code: "purged",
-        purged_at: "2026-09-25T10:00:00+00:00",
+        purged_at: "2027-02-01T10:00:00+00:00",
       }),
       { "X-Request-ID": "rq_gone" },
     ) as LenzGoneError;
-    expect(e).toBeInstanceOf(LenzGoneError);
-    expect(e).toBeInstanceOf(LenzError);
-    expect(e.statusCode).toBe(410);
-    expect(e.code).toBe("purged");
-    expect(e.purgedAt).toBe("2026-09-25T10:00:00+00:00");
-    expect(e.requestId).toBe("rq_gone");
-    expect(e.message).toBe("This verification is no longer available.");
-    // Retrying does not bring it back: the advice must not say to retry.
-    expect(e.fix).not.toMatch(/retry/i);
-  });
+    expect(purged).toBeInstanceOf(LenzGoneError);
+    expect(purged.purgedAt).toBe("2027-02-01T10:00:00+00:00");
+    expect(purged.fix).not.toMatch(/retry/i);
 
-  it("a malformed purged_at reads null", () => {
-    const e = mapResponseToError(410, body({ code: "purged", purged_at: 42 }), {}) as LenzGoneError;
-    expect(e).toBeInstanceOf(LenzGoneError);
-    expect(e.purgedAt).toBeNull();
-  });
-
-  it.each([
-    ["{}", "{}"],
-    ["another code", body({ code: "something_else" })],
-    ["no code", body({ detail: "Gone." })],
-  ])("a 410 without code purged stays a plain LenzError (%s)", (_label, raw) => {
-    const e = mapResponseToError(410, raw, {});
-    expect(e).not.toBeInstanceOf(LenzGoneError);
-    expect(e.constructor).toBe(LenzError);
-    expect(e.fix).toBe("Retry; if the error persists, file an issue with the Request ID.");
-  });
-
-  it("410 without purged_at reads null, never the empty string", () => {
-    const e = mapResponseToError(
+    const expired = mapResponseToError(
       410,
-      body({ code: "purged", purged_at: null }),
+      body({ detail: "Content expired.", code: "content_expired" }),
       {},
     ) as LenzGoneError;
-    expect(e).toBeInstanceOf(LenzGoneError);
-    expect(e.purgedAt).toBeNull();
-    // No detail on the wire: the class default, the same words as the Python SDK.
-    expect(e.message).toBe("Verification removed");
-    expect(e.fix).toBe(
-      "Its account's retention period removed it. A certificate issued for it is still available.",
-    );
-    expect(e.docUrl).toBe("https://lenz.io/docs/errors");
+    expect(expired).toBeInstanceOf(LenzGoneError);
+    expect(expired.fix).toContain("Submit a new review instead");
+
+    const plain410 = mapResponseToError(410, body({ code: "other" }), {});
+    expect(plain410.constructor).toBe(LenzError);
   });
 
-  it("409 verification_failed → LenzPipelineError carrying the failure", () => {
+  it("409 retryable codes vs non-retryable 409", () => {
+    const conflict = mapResponseToError(
+      409,
+      body({ code: "idempotency_conflict", detail: "In flight" }),
+      {},
+    );
+    expect(conflict.retryable).toBe(true);
+
+    const running = mapResponseToError(
+      409,
+      body({ code: "review_running", detail: "Already running" }),
+      {},
+    );
+    expect(running.retryable).toBe(false);
+  });
+
+  it("503 upstream_unavailable / capacity → LenzUpstreamUnavailableError", () => {
     const e = mapResponseToError(
-      409,
-      body({
-        detail: "This check failed and has no result.",
-        code: "verification_failed",
-        status: "failed",
-        task_id: TASK_ID,
-        hint: "Send one checkable statement.",
-        failure_reason: "not_a_claim",
-        failure_class: "invalid_input",
-        retryable: false,
-        docs_url: "https://lenz.io/docs/errors#invalid_input",
-      }),
+      503,
+      body({ code: "capacity", detail: "At capacity", retry_after: 90 }),
       {},
-    ) as LenzPipelineError;
-    expect(e).toBeInstanceOf(LenzPipelineError);
-    expect(e.taskId).toBe(TASK_ID);
-    expect(e.failureReason).toBe("not_a_claim");
-    expect(e.failureClass).toBe("invalid_input");
-    expect(e.retryable).toBe(false);
-    expect(e.hint).toBe("Send one checkable statement.");
-    expect(e.fix).toBe("Send one checkable statement.");
-    expect(e.docUrl).toBe("https://lenz.io/docs/errors#invalid_input");
-  });
-
-  it("409 verification_failed without a hint follows retryable", () => {
-    const retryable = mapResponseToError(
-      409,
-      body({ code: "verification_failed", retryable: true }),
-      {},
-    );
-    const final = mapResponseToError(
-      409,
-      body({ code: "verification_failed", retryable: false }),
-      {},
-    );
-    expect(retryable.fix).toContain("retry the same request");
-    expect(final.fix).toContain("different claim");
-  });
-
-  it("409 verification_failed reads only a boolean retryable", () => {
-    const e = mapResponseToError(
-      409,
-      body({ code: "verification_failed", retryable: "true" }),
-      {},
-    ) as LenzPipelineError;
-    expect(e).toBeInstanceOf(LenzPipelineError);
-    expect(e.retryable).toBeNull();
-  });
-
-  it("other 409s stay a plain LenzError", () => {
-    for (const payload of [
-      { detail: "A request with this Idempotency-Key is already in progress.", task_id: TASK_ID },
-      { detail: "This task has no pending claim selection.", code: "no_selection_pending" },
-      { detail: "prototype key", code: "toString" },
-    ]) {
-      const e = mapResponseToError(409, body(payload), {});
-      expect(e.constructor).toBe(LenzError);
-    }
-  });
-
-  it("5xx → LenzAPIError", () => {
-    expect(mapResponseToError(503, body({ detail: "unavailable" }), {})).toBeInstanceOf(
-      LenzAPIError,
-    );
-  });
-
-  it("unknown status falls through to base LenzError", () => {
-    const e = mapResponseToError(418, body({ detail: "teapot" }), {});
-    expect(e).toBeInstanceOf(LenzError);
-    expect(e).not.toBeInstanceOf(LenzAuthError);
-    expect(e).not.toBeInstanceOf(LenzAPIError);
-  });
-
-  it("malformed body does not explode", () => {
-    const e = mapResponseToError(500, "not json {", {});
+    ) as LenzUpstreamUnavailableError;
+    expect(e).toBeInstanceOf(LenzUpstreamUnavailableError);
     expect(e).toBeInstanceOf(LenzAPIError);
-    expect(e.message).toBeTruthy();
+    expect(e.retryAfter).toBe(90);
   });
 
-  it("toString includes cause + fix + docs + request id", () => {
+  it("5xx internal / retryable:false sets non-retryable fix", () => {
+    const e = mapResponseToError(502, body({ code: "internal", detail: "Internal failure" }), {});
+    expect(e).toBeInstanceOf(LenzAPIError);
+    expect(e.retryable).toBe(false);
+    expect(e.fix).toContain("contact support");
+    expect(failureWillNotSucceedAgain(502, { code: "internal" })).toBe(true);
+    expect(failureWillNotSucceedAgain(502, { retryable: false })).toBe(true);
+    expect(failureWillNotSucceedAgain(502, { retryable: true })).toBe(false);
+    expect(failureWillNotSucceedAgain(422, { retryable: false })).toBe(false);
+  });
+
+  it("ReviewFailedError and CheckFailedError inherit LenzPipelineError cleanly", () => {
+    const rErr = new ReviewFailedError({
+      review_id: "rev_1",
+      status: "cancelled",
+      result: "unchecked",
+      created_at: "2027-02-01T00:00:00Z",
+      completed_at: "2027-02-01T00:00:10Z",
+      language: "en",
+      policy: { max_checks: 30, verifiers: ["fact"], suggest_edits: false },
+      stats: {
+        triage: { fix: 0, review: 0, ok: 0, not_checked: 0 },
+        completed: 0,
+        failed: 0,
+        unchecked: 0,
+        sources: 0,
+        domains: null,
+      },
+      credits: { charged: 0 },
+      poll_after_seconds: null,
+      findings: [],
+      failure: null,
+    });
+    expect(rErr).toBeInstanceOf(LenzPipelineError);
+    expect(rErr.code).toBe("cancelled");
+    expect(rErr.failureClass).toBe("cancelled");
+    expect(rErr.retryable).toBe(false);
+
+    const cErr = new CheckFailedError({
+      check_id: "chk_1",
+      verifier: "fact",
+      status: "failed",
+      result: "unchecked",
+      created_at: "2027-02-01T00:00:00Z",
+      completed_at: "2027-02-01T00:00:10Z",
+      language: "en",
+      poll_after_seconds: null,
+      stats: {
+        triage: { fix: 0, review: 0, ok: 0, not_checked: 0 },
+        completed: 0,
+        failed: 1,
+        unchecked: 0,
+        sources: 0,
+        domains: null,
+      },
+      credits: { charged: 0 },
+      findings: [],
+      failure: {
+        code: "upstream_unavailable",
+        detail: "Providers unavailable.",
+        failure_class: "upstream_unavailable",
+        retryable: true,
+        hint: "Retry shortly.",
+        docs_url: "https://lenz.io/docs/errors",
+      },
+    });
+    expect(cErr).toBeInstanceOf(LenzPipelineError);
+    expect(cErr.code).toBe("upstream_unavailable");
+    expect(cErr.retryable).toBe(true);
+    expect(cErr.hint).toBe("Retry shortly.");
+  });
+
+  it("unknown status falls through to LenzError and malformed JSON does not explode", () => {
+    expect(mapResponseToError(418, body({ detail: "teapot" }), {}).constructor).toBe(LenzError);
+    expect(mapResponseToError(500, "not json {", {})).toBeInstanceOf(LenzAPIError);
+  });
+
+  it("toString includes cause, fix, docs, and request id", () => {
     const e = mapResponseToError(401, body({ detail: "bad key" }), { "X-Request-ID": "rq_abc" });
     const s = e.toString();
     expect(s).toContain("Cause:");
@@ -468,8 +304,4 @@ describe.each([
   it(`maps to ${cls.name}`, () => {
     expect(mapResponseToError(status, "{}", {})).toBeInstanceOf(cls);
   });
-});
-
-it("410 with code purged → LenzGoneError", () => {
-  expect(mapResponseToError(410, body({ code: "purged" }), {})).toBeInstanceOf(LenzGoneError);
 });

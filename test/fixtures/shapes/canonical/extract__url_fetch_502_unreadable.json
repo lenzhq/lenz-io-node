@@ -1,8 +1,0 @@
-{
-  "status": 422,
-  "body": {
-    "detail": "The page at the link could not be read.",
-    "code": "page_unreadable",
-    "hint": "Paste the page's text instead."
-  }
-}

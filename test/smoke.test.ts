@@ -12,7 +12,15 @@ import { createHmac } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import { Lenz, LenzAbortError, LenzWebhooks, verifySignature } from "../src/index.js";
+import {
+  Lenz,
+  LenzAbortError,
+  LenzWebhooks,
+  VERDICT_TRIAGE,
+  isEvent,
+  triageForVerdict,
+  verifySignature,
+} from "../src/index.js";
 
 const LENZ_E2E_KEY = process.env["LENZ_E2E_KEY"] ?? "";
 const LENZ_BASE_URL = process.env["LENZ_BASE_URL"] ?? "";
@@ -37,7 +45,10 @@ maybe("smoke", () => {
       { timeoutMs: 180_000 },
     );
     expect(res.findings.length).toBeGreaterThan(0);
-    expect(res.findings[0]?.verdict).toBeTruthy();
+    const first = res.findings[0]!;
+    expect(first.verdict).toBeTruthy();
+    expect(triageForVerdict(first.verdict)).toBe(first.triage);
+    expect(Object.keys(VERDICT_TRIAGE)).toContain(first.verdict);
   }, 190_000);
 
   it("cancelCheck stops a run, or reports the status it had already reached", async () => {
@@ -48,7 +59,7 @@ maybe("smoke", () => {
     });
     expect(accepted.check_id).toBeTruthy();
     if (accepted.status === "completed") {
-      expect(accepted.findings[0]?.verdict).toBeTruthy();
+      expect(Object.keys(VERDICT_TRIAGE)).toContain(accepted.findings[0]?.verdict);
       return;
     }
     const out = await client.cancelCheck(accepted.check_id);
@@ -71,7 +82,8 @@ maybe("smoke", () => {
     expect(out.findings.length).toBeGreaterThan(0);
     const first = out.findings[0]!;
     expect(typeof first.statement).toBe("string");
-    expect(typeof first.verdict).toBe("string");
+    expect(Object.keys(VERDICT_TRIAGE)).toContain(first.verdict);
+    expect(first.triage).toBe(triageForVerdict(first.verdict));
     expect(["high", "medium", "low"]).toContain(first.confidence);
   }, 25_000);
 
@@ -113,14 +125,43 @@ maybe("smoke", () => {
 
   it("webhook signature roundtrip", () => {
     const secret = "whsec_smoke_fixed";
+    const now = new Date().toISOString();
     const body = Buffer.from(
-      JSON.stringify({ event: "verification.completed", task_id: "tsk_smoke" }),
+      JSON.stringify({
+        event: "check.completed",
+        event_id: "evt_smoke",
+        check_id: "chk_smoke",
+        status: "completed",
+        attempt: 1,
+        delivered_at: now,
+        check: {
+          check_id: "chk_smoke",
+          verifier: "fact",
+          status: "completed",
+          result: "clean",
+          created_at: now,
+          completed_at: now,
+          language: "en",
+          poll_after_seconds: null,
+          stats: {
+            triage: { fix: 0, review: 0, ok: 1, not_checked: 0 },
+            completed: 1,
+            failed: 0,
+            unchecked: 0,
+            sources: 1,
+            domains: 1,
+          },
+          credits: { charged: 1 },
+          findings: [],
+          failure: null,
+        },
+      }),
     );
     const sig = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
     expect(verifySignature(body, sig, secret)).toBe(true);
     const wh = new LenzWebhooks({ secret });
     const event = wh.parse(body, { "X-Lenz-Signature": sig });
-    expect(event.event).toBe("verification.completed");
+    expect(isEvent(event, "check.completed")).toBe(true);
   });
 
   it("/me/usage returns populated structure", async () => {
@@ -129,13 +170,7 @@ maybe("smoke", () => {
     expect(typeof u.plan).toBe("string");
     expect(typeof u.credits.remaining).toBe("number");
     expect(typeof u.credits.extra).toBe("number");
-    expect(typeof u.costs["verify"]).toBe("number");
-    for (const cap of [u.verify, u.assess]) {
-      expect(typeof cap.quota_remaining).toBe("number");
-      expect(typeof cap.remaining).toBe("number");
-      expect(typeof cap.bonus).toBe("number");
-    }
-    expect(u.verify.remaining).toBe(Math.floor(u.credits.remaining / u.costs["verify"]!));
+    expect(typeof u.costs["fact"]).toBe("number");
     expect(typeof u.extract.daily_limit).toBe("number");
   });
 

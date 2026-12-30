@@ -16,7 +16,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 type Reply = {
   ok: boolean;
   event?: string;
-  taskId?: string;
+  eventId?: string;
   narrowed?: boolean;
   hasProcess?: boolean;
   name?: string;
@@ -35,11 +35,24 @@ describe("workerd, Node compatibility off", () => {
       script,
       async (fetch: (url: string, init?: RequestInit) => Promise<Response>) => {
         const body = JSON.stringify({
-          event: "verification.completed",
-          task_id: "t_edge",
+          event: "review.completed",
+          event_id: "evt_edge",
+          review_id: "rev_edge",
+          status: "completed",
           attempt: 1,
           delivered_at: new Date().toISOString(),
-          result: { verdict: "True" },
+          review: {
+            review_id: "rev_edge",
+            status: "completed",
+            result: "clean",
+            created_at: new Date().toISOString(),
+            completed_at: new Date().toISOString(),
+            language: "en",
+            credits: { charged: 1 },
+            poll_after_seconds: null,
+            findings: [],
+            failure: null,
+          },
         });
         const ok = await fetch("http://worker.test/", {
           method: "POST",
@@ -50,8 +63,9 @@ describe("workerd, Node compatibility off", () => {
         expect(ok.status).toBe(200);
         expect(reply).toMatchObject({
           ok: true,
-          event: "verification.completed",
-          taskId: "t_edge",
+          event: "review.completed",
+          eventId: "evt_edge",
+          narrowed: true,
         });
         expect(reply.hasProcess).toBe(false);
 

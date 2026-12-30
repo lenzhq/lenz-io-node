@@ -28,8 +28,8 @@ function sentBody(call: FetchCall): Record<string, unknown> {
 
 const EXTRACT_OK = {
   status: "ready",
-  claim: "Ada won in 2024.",
-  identified_claims: ["Ada won in 2024."],
+  statements: [{ statement: "Ada won in 2024.", positions: null }],
+  language: "en",
 };
 
 describe("extract() context", () => {

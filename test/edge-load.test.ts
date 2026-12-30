@@ -88,7 +88,7 @@ describe("the main entry as an edge runtime loads it", () => {
     const out = vm.runInContext(
       `(async () => {
         const hooks = new Lenz.LenzWebhooks({ secret: "s" });
-        const body = JSON.stringify({ event: "x.y", task_id: "t1" });
+        const body = JSON.stringify({ event: "x.y", event_id: "evt_1" });
         const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("s"),
           { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
         const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
@@ -97,12 +97,15 @@ describe("the main entry as an edge runtime loads it", () => {
         try { hooks.parse(body, { "X-Lenz-Signature": sig }); } catch (e) { parseError = String(e.message); }
         const event = await hooks.unwrap(new Request("https://x.test/", {
           method: "POST", headers: { "X-Lenz-Signature": sig }, body }));
-        return JSON.stringify({ parseError, taskId: event.taskId });
+        return JSON.stringify({ parseError, eventId: event.eventId });
       })()`,
       ctx,
     ) as Promise<string>;
-    const { parseError, taskId } = JSON.parse(await out) as { parseError: string; taskId: string };
-    expect(taskId).toBe("t1");
+    const { parseError, eventId } = JSON.parse(await out) as {
+      parseError: string;
+      eventId: string;
+    };
+    expect(eventId).toBe("evt_1");
     expect(parseError).toMatch(/unwrap|parseAsync/);
     expect(parseError).toMatch(/Node 22\.12 or later/);
   });

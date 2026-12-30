@@ -7,8 +7,7 @@
  *
  * Prefer `checkAndWait({ verifier: "citation", items })` for statement–source
  * pairs, or `reviewAndWait({ text })` to check citations alongside facts, math,
- * and logic in a whole draft. (Legacy `citecheckAndWait` remains available for
- * existing `/api/v1/citecheck` callers.)
+ * and logic in a whole draft.
  *
  * Pricing: 1 check per citation checked; unreadable or cached citations cost 0
  * checks.
@@ -47,7 +46,7 @@ async function main(): Promise<void> {
       if (f.status === "failed") {
         console.log(`  Not checked: ${target} (${f.failure?.code})`);
       } else if (isFlagged(f)) {
-        console.log(`- [${f.triage ?? "issue"}] ${f.verdict}: ${target} for "${f.statement}"`);
+        console.log(`- [${f.triage}] ${f.verdict}: ${target} for "${f.statement}"`);
         if (f.rationale) console.log(`  ${f.rationale}`);
       } else {
         console.log(`  ${f.verdict}: ${target}`);

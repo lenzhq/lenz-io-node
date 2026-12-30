@@ -65,16 +65,10 @@ shapes across languages.
 
 [SemVer](https://semver.org/). Breaking changes to the public surface
 (anything exported from `src/index.ts`) require a major version bump.
-The `X-Lenz-API-Version` header is pinned per SDK release so old SDK
-clients keep working against the API version they shipped against.
-
-A release that asks for a newer API version keeps every field, type and
-error of the release before it: each old name stays, computed from the newer
-response with its old meaning (`src/compat.ts`). `test/two-x-values.test.ts`
-checks this against what the previous release returned for every recorded
-response (`test/fixtures/shapes/`, refreshed with `scripts/import-shapes.mjs`
-and `test/shapes/make-oracles.test.ts`), and `test/type-compat.test.ts`
-checks that code typed against the previous release still compiles.
+The `X-Lenz-API-Version` header (`API_VERSION` in `src/client.ts`) is pinned
+per SDK release (`2027-02-01` in v5.x) so every SDK release targets a
+well-defined API protocol, and refuses responses carrying a mismatched
+`X-Lenz-API-Version` with `LenzApiVersionError`.
 
 ## License
 

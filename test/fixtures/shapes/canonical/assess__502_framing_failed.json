@@ -1,7 +1,0 @@
-{
-  "status": 502,
-  "body": {
-    "detail": "Framing failed",
-    "code": "internal"
-  }
-}
